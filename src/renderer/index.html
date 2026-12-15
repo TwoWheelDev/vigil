@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vigil</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="brand">Vigil</div>
+      <div id="counts" class="counts" aria-live="polite"></div>
+      <input id="search" type="search" placeholder="Search host, service or output…" aria-label="Search" />
+      <button id="refresh" title="Refresh all servers (F5)">Refresh</button>
+      <button id="settings" title="Settings">Settings</button>
+    </header>
+    <div id="servers" class="servers"></div>
+    <main>
+      <table id="problems">
+        <thead>
+          <tr>
+            <th data-sort="host">Host</th>
+            <th data-sort="service">Service</th>
+            <th data-sort="state">Status</th>
+            <th data-sort="flags" class="flags-col" title="Flags">Flags</th>
+            <th data-sort="lastCheck">Last check</th>
+            <th data-sort="duration">Duration</th>
+            <th data-sort="attempt">Attempt</th>
+            <th data-sort="output">Status information</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="empty" class="empty" hidden></div>
+    </main>
+    <div id="menu" class="menu" role="menu" hidden></div>
+    <div id="toasts" class="toasts" aria-live="assertive"></div>
+
+    <dialog id="ack-dialog">
+      <form method="dialog" class="form">
+        <h2>Acknowledge</h2>
+        <p class="target"></p>
+        <label>Comment <textarea name="comment" rows="3" required></textarea></label>
+        <label class="check"><input type="checkbox" name="sticky" checked /> Sticky</label>
+        <label class="check"><input type="checkbox" name="notify" checked /> Send notification</label>
+        <label class="check"><input type="checkbox" name="persistent" /> Persistent comment</label>
+        <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Acknowledge</button></menu>
+      </form>
+    </dialog>
+
+    <dialog id="downtime-dialog">
+      <form method="dialog" class="form">
+        <h2>Schedule downtime</h2>
+        <p class="target"></p>
+        <label>Comment <textarea name="comment" rows="2" required></textarea></label>
+        <label>Start <input type="datetime-local" name="start" required /></label>
+        <label>End <input type="datetime-local" name="end" required /></label>
+        <label class="check"><input type="checkbox" name="fixed" checked /> Fixed</label>
+        <label>Duration if flexible (minutes) <input type="number" name="duration" min="1" value="60" /></label>
+        <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Schedule</button></menu>
+      </form>
+    </dialog>
+
+    <dialog id="output-dialog">
+      <form method="dialog" class="form wide">
+        <h2></h2>
+        <pre class="output"></pre>
+        <menu><button value="ok" class="primary">Close</button></menu>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog" class="settings">
+      <form method="dialog" class="form wide" novalidate>
+        <h2>Settings</h2>
+        <nav class="tabs" role="tablist">
+          <button type="button" data-tab="general" class="active">General</button>
+          <button type="button" data-tab="servers">Servers</button>
+          <button type="button" data-tab="filters">Filters</button>
+          <button type="button" data-tab="actions">Actions</button>
+        </nav>
+        <section data-panel="general"></section>
+        <section data-panel="servers" hidden></section>
+        <section data-panel="filters" hidden></section>
+        <section data-panel="actions" hidden></section>
+        <p class="error" id="settings-error" hidden></p>
+        <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></menu>
+      </form>
+    </dialog>
+
+    <script type="module" src="renderer.js"></script>
+  </body>
+</html>
