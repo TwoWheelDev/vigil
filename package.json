@@ -1,8 +1,8 @@
 {
   "name": "vigil",
   "productName": "Vigil",
-  "version": "0.5.1",
-  "description": "A modern, cross-platform Icinga/Nagios status monitor (Nagstamon replacement)",
+  "version": "0.5.2",
+  "description": "A modern, cross-platform Icinga/Nagios status monitor",
   "homepage": "https://github.com/TwoWheelDev/vigil",
   "repository": {
     "type": "git",
