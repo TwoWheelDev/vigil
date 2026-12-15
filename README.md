@@ -122,8 +122,11 @@ npm run dist           # installers for the current OS (electron-builder)
 
 The tests run against real local HTTP/HTTPS servers and a real SOCKS5 server
 (see `test/helpers`), so the proxy, TLS, timeout and error paths are exercised
-end to end rather than mocked. CI runs them on Linux, Windows and macOS; tagging
-`v*` builds installers for all three.
+end to end rather than mocked. CI runs them on Linux and Windows for every pull
+request, and on macOS for pushes to `main`, release tags and manual runs
+(macOS runners are scarcer, so they never block a PR). Tagging `v*` builds
+installers for all three platforms; a stalled macOS build doesn't stop the
+Linux and Windows installers.
 
 ### Layout
 
