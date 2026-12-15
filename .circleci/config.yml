@@ -1,0 +1,95 @@
+# CircleCI builds the macOS side of Vigil, because GitHub's macOS runners for
+# this repository never get picked up. Linux and Windows stay on GitHub Actions.
+#
+# - test-macos runs on main and on v* tags.
+# - package-macos runs on v* tags only. It builds the unsigned .dmg and .zip
+#   (Apple Silicon and Intel) and attaches them to the GitHub release for the
+#   tag, creating the release if GitHub Actions hasn't yet.
+#
+# Needs a GH_TOKEN environment variable (project setting or a context): a
+# GitHub fine-grained token for TwoWheelDev/vigil with "Contents: read and write".
+version: 2.1
+
+orbs:
+  node: circleci/node@7
+
+executors:
+  mac:
+    macos:
+      xcode: 26.4.1
+    resource_class: m4pro.medium
+
+commands:
+  setup:
+    steps:
+      - checkout
+      - node/install:
+          node-version: '22'
+      - restore_cache:
+          keys:
+            - npm-mac-v1-{{ checksum "package-lock.json" }}
+            - npm-mac-v1-
+      - run:
+          name: Install dependencies
+          command: npm ci
+      - save_cache:
+          key: npm-mac-v1-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+            - ~/Library/Caches/electron
+            - ~/Library/Caches/electron-builder
+
+jobs:
+  test-macos:
+    executor: mac
+    steps:
+      - setup
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  package-macos:
+    executor: mac
+    environment:
+      # No Apple signing identity yet, so build unsigned.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - setup
+      - run:
+          name: Build .dmg and .zip
+          command: npm run build && npx electron-builder --mac --arm64 --x64 --publish never
+      - store_artifacts:
+          path: release
+          destination: release
+      - run:
+          name: Attach to the GitHub release
+          command: |
+            if [ -z "${GH_TOKEN:-}" ]; then
+              echo "GH_TOKEN is not set, so the files are only kept as CircleCI artifacts."
+              exit 1
+            fi
+            command -v gh >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install gh
+            repo="$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME"
+            # GitHub Actions may create the same release at the same moment,
+            # so a failed create is fine as long as the release exists after it.
+            gh release view "$CIRCLE_TAG" --repo "$repo" >/dev/null 2>&1 \
+              || gh release create "$CIRCLE_TAG" --repo "$repo" --title "$CIRCLE_TAG" --generate-notes \
+              || gh release view "$CIRCLE_TAG" --repo "$repo" >/dev/null
+            gh release upload "$CIRCLE_TAG" --repo "$repo" --clobber release/*.dmg release/*.zip
+
+workflows:
+  macos:
+    jobs:
+      - test-macos:
+          filters:
+            branches:
+              only: main
+            tags:
+              only: /^v.*/
+      - package-macos:
+          requires: [test-macos]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
