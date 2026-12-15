@@ -1,6 +1,6 @@
 import type { HostState, Icinga1DateFormat, Problem, ServiceState, StateType } from '../../shared/types';
 import { VigilError } from '../errors';
-import { parseJson } from '../http';
+import { joinUrl, parseJson } from '../http';
 import { AckOptions, BaseServer, DowntimeOptions, nowMs } from './base';
 
 /** Raw Icinga 1.x classic CGI JSON shapes (status.cgi?jsonoutput). */
@@ -251,9 +251,17 @@ export class Icinga1Server extends BaseServer {
   private async command(fields: Array<[string, string | undefined]>): Promise<void> {
     const form: Record<string, string> = {};
     for (const [k, v] of fields) if (v !== undefined) form[k] = v;
-    const res = await this.http.requestOk({ method: 'POST', path: 'cmd.cgi', form });
+    // Icinga 1.11+ rejects commands whose Referer is not its own cmd.cgi
+    // ("not coming from Classic UI" / CSRF protection), so present as such.
+    const referer = joinUrl(this.config.url, 'cmd.cgi').toString();
+    const res = await this.http.requestOk({ method: 'POST', path: 'cmd.cgi', form, headers: { Referer: referer } });
     const err = cmdCgiError(res.body);
-    if (err) throw new VigilError('ACTION_FAILED', `Icinga 1 rejected the command: ${err}`);
+    if (err) {
+      const hint = /csrf|referer|classic ui/i.test(err)
+        ? ` (Vigil sent Referer ${referer}; if Icinga sits behind a reverse proxy, make sure the server URL is the public CGI URL users open in the browser)`
+        : '';
+      throw new VigilError('ACTION_FAILED', `Icinga 1 rejected the command: ${err}${hint}`);
+    }
   }
 
   async acknowledge(p: Problem, o: AckOptions): Promise<void> {

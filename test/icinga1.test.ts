@@ -266,6 +266,30 @@ describe('Icinga1Server commands', () => {
     expect(form.get('start_time')).toBe('01-02-2026 10:00:00');
   });
 
+  it('sends the cmd.cgi Referer that Icinga 1.11+ requires (CSRF check)', async () => {
+    const server1 = make();
+    await server1.recheck(problem());
+    await server1.acknowledge(problem(), { author: 'a', comment: 'c', sticky: false, notify: false, persistent: false });
+    await server1.scheduleDowntime(problem(), { author: 'a', comment: 'c', start: NOW, end: NOW + 60_000, fixed: true });
+    const cmds = server.requests.filter((r) => r.path === '/icinga/cgi-bin/cmd.cgi');
+    expect(cmds).toHaveLength(3);
+    for (const r of cmds) expect(r.headers.referer).toBe(`${server.url}/icinga/cgi-bin/cmd.cgi`);
+  });
+
+  it('keeps the base path when the URL has a trailing slash', async () => {
+    await make({ url: `${server.url}/icinga/cgi-bin/` }).recheck(problem());
+    expect(server.requests.at(-1)!.headers.referer).toBe(`${server.url}/icinga/cgi-bin/cmd.cgi`);
+  });
+
+  it('explains CSRF rejections', async () => {
+    cmdResponse =
+      "<div class='errorMessage'>Error: Request not coming from Classic UI and therefore was dropped (CSRF check).</div>";
+    await expect(make().recheck(problem())).rejects.toMatchObject({
+      code: 'ACTION_FAILED',
+      message: expect.stringMatching(/CSRF.*Vigil sent Referer http:\/\/127\.0\.0\.1:\d+\/icinga\/cgi-bin\/cmd\.cgi/),
+    });
+  });
+
   it('turns cmd.cgi error pages into ACTION_FAILED', async () => {
     cmdResponse = "<div class='errorMessage'>Sorry, but you are not authorized to commit the specified command.</div>";
     await expect(make().recheck(problem())).rejects.toMatchObject({
