@@ -7,11 +7,9 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      macos:
-        description: Also run the macOS tests
-        type: boolean
-        default: true
+
+# macOS is built on CircleCI (.circleci/config.yml), because GitHub's macOS
+# runners for this repository never get picked up.
 
 # A newer push to the same branch or PR cancels the older run.
 concurrency:
@@ -39,34 +37,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # macOS runners are scarce and cost more minutes, so the macOS tests only run
-  # on main, on release tags, and on manual runs. They never block the others.
-  test-macos:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && inputs.macos)
-    runs-on: macos-latest
-    timeout-minutes: 20
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm run typecheck
-      - run: npm test
-
   package:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -82,7 +59,30 @@ jobs:
           name: vigil-${{ matrix.os }}
           path: |
             release/*.exe
-            release/*.dmg
-            release/*.zip
             release/*.AppImage
             release/*.deb
+
+  # Attaches the Linux and Windows files to the GitHub release for the tag.
+  # CircleCI adds the macOS files to the same release.
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create the release if needed and upload
+        run: |
+          # CircleCI may create the same release at the same moment, so a
+          # failed create is fine as long as the release exists after it.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
+            || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release/*

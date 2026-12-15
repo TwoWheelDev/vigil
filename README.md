@@ -122,11 +122,13 @@ npm run dist           # installers for the current OS (electron-builder)
 
 The tests run against real local HTTP/HTTPS servers and a real SOCKS5 server
 (see `test/helpers`), so the proxy, TLS, timeout and error paths are exercised
-end to end rather than mocked. CI runs them on Linux and Windows for every pull
-request, and on macOS for pushes to `main`, release tags and manual runs
-(macOS runners are scarcer, so they never block a PR). Tagging `v*` builds
-installers for all three platforms; a stalled macOS build doesn't stop the
-Linux and Windows installers.
+end to end rather than mocked. GitHub Actions runs them on Linux and Windows
+for every pull request. CircleCI (`.circleci/config.yml`) runs them on macOS
+for pushes to `main` and release tags. Tagging `v*` builds the installers and
+attaches them to a GitHub release: Linux and Windows from GitHub Actions,
+the unsigned macOS `.dmg` and `.zip` (Apple Silicon and Intel) from CircleCI.
+CircleCI needs a `GH_TOKEN` environment variable holding a GitHub token with
+write access to the repository's contents.
 
 ### Layout
 
