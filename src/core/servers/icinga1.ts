@@ -1,5 +1,6 @@
 import type { HostState, Icinga1DateFormat, Problem, ServiceState, StateType } from '../../shared/types';
 import { VigilError } from '../errors';
+import { decodeEntities, parseAttributes } from '../html';
 import { joinUrl, parseJson } from '../http';
 import { AckOptions, BaseServer, DowntimeOptions, nowMs } from './base';
 
@@ -131,11 +132,56 @@ export function sanitizeIcinga1Json(raw: string): string {
   });
 }
 
-/** Extract the error text from a cmd.cgi HTML response, if any. */
+function textOf(html: string): string {
+  return decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Extract the error from a cmd.cgi HTML response, if any. Validation errors
+ * are a generic "Following errors occurred." followed by one
+ * <td class='errorContent'> per problem, so include those details.
+ */
 export function cmdCgiError(html: string): string | undefined {
-  const m = /class=['"]errorMessage['"][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i.exec(html);
+  const m = /<(div|td|p|span)\b[^>]*class=['"]errorMessage['"][^>]*>([\s\S]*?)<\/\1>/i.exec(html);
+  const details = [...html.matchAll(/<td\b[^>]*class=['"]errorContent['"][^>]*>([\s\S]*?)<\/td>/gi)]
+    .map((d) => textOf(d[1]!))
+    .filter(Boolean);
+  if (!m && details.length === 0) return undefined;
+  // The message div wraps a table; take the innermost text cell if present.
+  const inner = m ? /class=['"]errorMessage['"][^>]*>([^<]+)</i.exec(m[0].replace(/^<[^>]+>/, ''))?.[1] ?? m[2]! : '';
+  const head = textOf(inner).replace(/[.:]\s*$/, '');
+  if (details.length) return head && !/following errors occurred/i.test(head) ? `${head}: ${details.join('; ')}` : details.join('; ');
+  return head || 'cmd.cgi reported an error';
+}
+
+/** Value of a named <input> anywhere in an HTML page. */
+export function inputValue(html: string, name: string): string | undefined {
+  for (const m of html.matchAll(/<input\b[^>]*>/gi)) {
+    const a = parseAttributes(m[0]);
+    if (a.name === name) return a.value;
+  }
+  return undefined;
+}
+
+/**
+ * Work out the server's date_format from a date it rendered itself (the
+ * default start_time in a cmd.cgi form). MM-DD vs DD-MM is resolved by
+ * values over 12, then by comparing with today's date.
+ */
+export function detectDateFormat(sample: string, now: number = Date.now()): Icinga1DateFormat | undefined {
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:/.test(sample)) return 'strict-iso8601';
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:/.test(sample)) return 'iso8601';
+  const m = /^(\d{2})-(\d{2})-(\d{4}) \d{2}:/.exec(sample);
   if (!m) return undefined;
-  return m[1]!.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || 'cmd.cgi reported an error';
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a > 12) return 'euro';
+  if (b > 12) return 'us';
+  // Ambiguous (e.g. 03-04): whichever reading is closest to today wins.
+  const y = Number(m[3]);
+  const asUs = Math.abs(new Date(y, a - 1, b).getTime() - now);
+  const asEuro = Math.abs(new Date(y, b - 1, a).getTime() - now);
+  return asEuro < asUs ? 'euro' : 'us';
 }
 
 function stateFrom<T extends string>(raw: string, allowed: ReadonlySet<string>, fallback: T): T {
@@ -145,6 +191,35 @@ function stateFrom<T extends string>(raw: string, allowed: ReadonlySet<string>, 
 
 /** Icinga 1.x via the classic CGI JSON output (cgi-bin/status.cgi?jsonoutput). */
 export class Icinga1Server extends BaseServer {
+  private detectedFormat?: Icinga1DateFormat;
+
+  /**
+   * Fetch the cmd.cgi form for a command and return its default start_time,
+   * which the server renders in its own date_format and time zone.
+   */
+  private async serverStartTime(cmdTyp: number, p: Problem): Promise<string | undefined> {
+    try {
+      const res = await this.http.request({
+        path: 'cmd.cgi',
+        query: { cmd_typ: cmdTyp, host: p.host, service: p.kind === 'service' ? p.service : undefined },
+        headers: { Referer: joinUrl(this.config.url, 'cmd.cgi').toString() },
+      });
+      if (res.status < 200 || res.status >= 300) return undefined;
+      const value = inputValue(res.body, 'start_time');
+      if (value) this.detectedFormat ??= detectDateFormat(value);
+      return value || undefined;
+    } catch {
+      // Fall back to formatting the time ourselves.
+      return undefined;
+    }
+  }
+
+  /** The date_format to use: detected from the server, else configured, else 'us'. */
+  private async dateFormatFor(p: Problem, cmdTyp: number): Promise<Icinga1DateFormat> {
+    if (!this.detectedFormat) await this.serverStartTime(cmdTyp, p);
+    return this.detectedFormat ?? this.config.dateFormat ?? 'us';
+  }
+
   async fetchProblems(): Promise<Problem[]> {
     const [hostsHard, hostsSoft, svcHard, svcSoft] = await Promise.all([
       this.status('host', PROPS_HARD),
@@ -282,7 +357,8 @@ export class Icinga1Server extends BaseServer {
 
   async scheduleDowntime(p: Problem, o: DowntimeOptions): Promise<void> {
     if (o.end <= o.start) throw new VigilError('CONFIG_INVALID', 'Downtime end must be after its start');
-    const fmt = this.config.dateFormat;
+    const cmdTyp = p.kind === 'service' ? CMD.DOWNTIME_SERVICE : CMD.DOWNTIME_HOST;
+    const fmt = await this.dateFormatFor(p, cmdTyp);
     const dur = o.durationSeconds ?? Math.floor((o.end - o.start) / 1000);
     await this.command([
       ['cmd_typ', String(p.kind === 'service' ? CMD.DOWNTIME_SERVICE : CMD.DOWNTIME_HOST)],
@@ -302,13 +378,21 @@ export class Icinga1Server extends BaseServer {
   }
 
   async recheck(p: Problem): Promise<void> {
+    const cmdTyp = p.kind === 'service' ? CMD.RECHECK_SERVICE : CMD.RECHECK_HOST;
+    // Use the server's own "now" so its date_format and time zone always match.
+    const start =
+      (await this.serverStartTime(cmdTyp, p)) ??
+      formatIcinga1Date(nowMs(), this.detectedFormat ?? this.config.dateFormat ?? 'us');
     await this.command([
-      ['cmd_typ', String(p.kind === 'service' ? CMD.RECHECK_SERVICE : CMD.RECHECK_HOST)],
+      ['cmd_typ', String(cmdTyp)],
       ['cmd_mod', '2'],
       ['host', p.host],
       ['service', p.kind === 'service' ? p.service : undefined],
-      ['start_time', formatIcinga1Date(nowMs(), this.config.dateFormat)],
+      ['start_time', start],
       ['force_check', 'on'],
+      // Needed when enforce_comments_on_actions is enabled in cgi.cfg.
+      ['com_author', this.config.username || 'vigil'],
+      ['com_data', `Recheck requested by ${this.config.username || 'Vigil'}`],
       ['btnSubmit', 'Commit'],
     ]);
   }

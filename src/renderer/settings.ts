@@ -152,7 +152,7 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
         : 'REST API URL, e.g. https://mon.example.com:5665. Log in with an Icinga 2 ApiUser.';
   const hint = h('p', { class: 'hint full' }, urlHint());
   const i1 = h('div', { class: 'full', hidden: s.type !== 'icinga1' },
-    select(s, 'dateFormat' as keyof ServerConfig & string, 'Icinga 1 date_format (for downtimes)', [
+    select(s, 'dateFormat' as keyof ServerConfig & string, 'Icinga 1 date_format (used only if it cannot be detected)', [
       ['us', 'us (MM-DD-YYYY)'],
       ['euro', 'euro (DD-MM-YYYY)'],
       ['iso8601', 'iso8601 (YYYY-MM-DD)'],

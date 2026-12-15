@@ -3,6 +3,7 @@ import {
   CMD,
   Icinga1Server,
   cmdCgiError,
+  detectDateFormat,
   formatIcinga1Date,
   parseDuration,
   parseIcinga1Date,
@@ -48,6 +49,7 @@ interface Payloads {
 let payloads: Payloads;
 let raw: ((req: RecordedRequest) => string | undefined) | undefined;
 let cmdResponse: string;
+let formStartTime: string | undefined;
 let server: MockServer;
 
 beforeEach(async () => {
@@ -55,6 +57,7 @@ beforeEach(async () => {
   vi.setSystemTime(NOW);
   raw = undefined;
   cmdResponse = "<html><div class='infoMessage'>Your command request was successfully submitted</div></html>";
+  formStartTime = undefined;
   payloads = {
     hostsHard: [host({ host_name: 'db01', host_display_name: 'Database', has_been_acknowledged: true })],
     hostsSoft: [host({ host_name: 'edge', status: 'UNREACHABLE', attempts: '1/3' })],
@@ -74,7 +77,18 @@ beforeEach(async () => {
       res.end(JSON.stringify({ cgi_json_version: '1.11.0', status: { [isHost ? 'host_status' : 'service_status']: list } }));
       return;
     }
-    if (req.path === '/icinga/cgi-bin/cmd.cgi') return void res.end(cmdResponse);
+    if (req.path === '/icinga/cgi-bin/cmd.cgi') {
+      if (req.method === 'GET') {
+        if (formStartTime === undefined) {
+          res.statusCode = 500;
+          return void res.end('no form');
+        }
+        return void res.end(
+          `<form method='post' action='cmd.cgi'><input type='text' class='timepicker' name='start_time' value='${formStartTime}' size='25'></form>`,
+        );
+      }
+      return void res.end(cmdResponse);
+    }
     res.statusCode = 404;
     res.end('not found');
   });
@@ -117,6 +131,17 @@ describe('helpers', () => {
     const bad = '{"a":"line1\nline2\tx\u0001"}';
     expect(() => JSON.parse(bad)).toThrow();
     expect(JSON.parse(sanitizeIcinga1Json(bad))).toEqual({ a: 'line1\nline2\tx' });
+  });
+
+  it('detects the date format from a server-rendered date', () => {
+    const now = new Date(2026, 2, 4, 12).getTime(); // 4 March
+    expect(detectDateFormat('2026-03-04T10:00:00', now)).toBe('strict-iso8601');
+    expect(detectDateFormat('2026-03-04 10:00:00', now)).toBe('iso8601');
+    expect(detectDateFormat('25-03-2026 10:00:00', now)).toBe('euro');
+    expect(detectDateFormat('03-25-2026 10:00:00', now)).toBe('us');
+    expect(detectDateFormat('03-04-2026 10:00:00', now)).toBe('us');
+    expect(detectDateFormat('04-03-2026 10:00:00', now)).toBe('euro');
+    expect(detectDateFormat('garbage', now)).toBeUndefined();
   });
 
   it('extracts cmd.cgi errors', () => {
@@ -271,7 +296,7 @@ describe('Icinga1Server commands', () => {
     await server1.recheck(problem());
     await server1.acknowledge(problem(), { author: 'a', comment: 'c', sticky: false, notify: false, persistent: false });
     await server1.scheduleDowntime(problem(), { author: 'a', comment: 'c', start: NOW, end: NOW + 60_000, fixed: true });
-    const cmds = server.requests.filter((r) => r.path === '/icinga/cgi-bin/cmd.cgi');
+    const cmds = server.requests.filter((r) => r.path === '/icinga/cgi-bin/cmd.cgi' && r.method === 'POST');
     expect(cmds).toHaveLength(3);
     for (const r of cmds) expect(r.headers.referer).toBe(`${server.url}/icinga/cgi-bin/cmd.cgi`);
   });
@@ -288,6 +313,55 @@ describe('Icinga1Server commands', () => {
       code: 'ACTION_FAILED',
       message: expect.stringMatching(/CSRF.*Vigil sent Referer http:\/\/127\.0\.0\.1:\d+\/icinga\/cgi-bin\/cmd\.cgi/),
     });
+  });
+
+  it('rechecks with the start_time the server itself rendered', async () => {
+    formStartTime = '2026-01-02 09:59:58';
+    await make().recheck(problem({ host: 'web01', service: 'HTTP' }));
+    const get = server.requests.find((r) => r.method === 'GET' && r.path.endsWith('/cmd.cgi'))!;
+    expect(get.query.get('cmd_typ')).toBe(String(CMD.RECHECK_SERVICE));
+    expect(get.query.get('service')).toBe('HTTP');
+    const form = new URLSearchParams(server.requests.at(-1)!.body);
+    expect(form.get('start_time')).toBe('2026-01-02 09:59:58');
+    expect(form.get('com_author')).toBe('user');
+    expect(form.get('com_data')).toMatch(/Recheck/);
+  });
+
+  it('detects the server date_format for downtimes, overriding the setting', async () => {
+    formStartTime = '2026-01-02 10:00:00';
+    const start = new Date(2026, 0, 2, 10, 0, 0).getTime();
+    await make({ dateFormat: 'us' }).scheduleDowntime(problem(), {
+      author: 'a',
+      comment: 'c',
+      start,
+      end: start + 3600_000,
+      fixed: true,
+    });
+    const form = new URLSearchParams(server.requests.at(-1)!.body);
+    expect(form.get('start_time')).toBe('2026-01-02 10:00:00');
+    expect(form.get('end_time')).toBe('2026-01-02 11:00:00');
+  });
+
+  it('only asks the server for its date format once', async () => {
+    formStartTime = '02-01-2026 10:00:00';
+    const s = make();
+    const opts = { author: 'a', comment: 'c', start: NOW, end: NOW + 60_000, fixed: true };
+    await s.scheduleDowntime(problem(), opts);
+    await s.scheduleDowntime(problem(), opts);
+    expect(server.requests.filter((r) => r.method === 'GET' && r.path.endsWith('/cmd.cgi'))).toHaveLength(1);
+    expect(new URLSearchParams(server.requests.at(-1)!.body).get('start_time')).toBe('02-01-2026 10:00:00');
+  });
+
+  it('shows the detailed reasons behind "Following errors occurred"', async () => {
+    cmdResponse = `<div class='errorBox'>
+<div class='errorMessage'><table cellspacing='0' cellpadding='0' border='0'><tr><td width='55'><img src="/icinga/images/stop.png" border='0'></td><td class='errorMessage'>Following errors occurred.</td></tr></table></div>
+<table cellspacing='0' cellpadding='0' border='0' class='errorTable'>
+<tr><td class='errorString'>ERROR:</td><td class='errorContent'>Start time must be non-zero or bad format has been submitted</td></tr>
+<tr><td class='errorString'>ERROR:</td><td class='errorContent'>Author name was not entered</td></tr>
+</table></div>`;
+    await expect(make().recheck(problem())).rejects.toThrow(
+      'Icinga 1 rejected the command: Start time must be non-zero or bad format has been submitted; Author name was not entered',
+    );
   });
 
   it('turns cmd.cgi error pages into ACTION_FAILED', async () => {

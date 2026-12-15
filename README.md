@@ -76,8 +76,9 @@ The Icinga 2 API user needs at least `objects/query/Host`,
 `objects/query/Service` and, for commands, `actions/acknowledge-problem`,
 `actions/schedule-downtime` and `actions/reschedule-check`.
 
-For Icinga 1, set the *date_format* in the server settings to match
-`date_format` in `icinga.cfg` (default `us`) so downtimes are sent correctly.
+For Icinga 1, Vigil reads the server's `date_format` from its own cmd.cgi
+forms, and rechecks use the start time the server renders, so time formats and
+time zones always match. The *date_format* setting is only a fallback.
 
 **Web UI URL template** (optional) is used by *Open in web UI*, e.g.
 `https://monitor.example.com/icingaweb2/icingadb/service?name=$SERVICE$&host.name=$HOST$`.
