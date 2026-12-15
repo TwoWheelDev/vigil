@@ -62,8 +62,7 @@ th.sorted.asc::after { content: ' ▴'; }
 td { padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: top; }
 td.output { white-space: normal; word-break: break-word; min-width: 240px; }
 tr { cursor: default; }
-tr:hover td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-tr.selected td { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+tr:hover td:not(.state) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 td.state { font-weight: 700; color: #fff; text-align: center; border-radius: 0; }
 .s-DOWN, .s-CRITICAL { background: var(--critical); }
 .s-UNREACHABLE { background: var(--unreachable); }
@@ -133,3 +132,6 @@ tr.group-header th > * { vertical-align: middle; }
 .group-refresh { float: right; padding: 0 8px; border: none; background: none; color: var(--muted); font-size: 15px; }
 .group-refresh:hover { color: var(--accent); }
 tr.group-empty td { color: var(--muted); font-style: italic; padding: 6px 30px; }
+
+.selection-count { background: var(--accent); color: #fff; border-radius: 10px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+tr.selected td:not(.state) { background: color-mix(in srgb, var(--accent) 22%, transparent); }

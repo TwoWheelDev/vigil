@@ -1,9 +1,14 @@
 import type { VigilApi } from '../shared/ipc';
-import type { Problem, ProblemState, ServerStatus, Snapshot } from '../shared/types';
+import type { AppSettings, Problem, ProblemState, ServerStatus, Snapshot } from '../shared/types';
 import { $, call, h, toast } from './dom.js';
 import { openSettings } from './settings.js';
 import {
+  type Selection,
   type ServerGroup,
+  bulkSummary,
+  clickSelect,
+  pruneSelection,
+  runBulk,
   SortKey,
   flagsOf,
   formatAgo,
@@ -26,7 +31,8 @@ let snapshot: Snapshot | undefined;
 let sortKey: SortKey | undefined;
 let sortAsc = true;
 let search = '';
-let selectedId: string | undefined;
+let selection: Selection = { ids: new Set() };
+let settings: AppSettings | undefined;
 let viewMode: 'server' | 'combined' = 'server';
 let collapsed = new Set<string>();
 
@@ -102,6 +108,16 @@ function render(): void {
     table.append(h('tbody', {}, ...rows.map((p) => problemRow(p, now))));
   }
   const rowCount = visible.length;
+  const before = selection.ids.size;
+  selection = pruneSelection(selection, visibleOrder());
+  if (selection.ids.size !== before) {
+    for (const r of document.querySelectorAll<HTMLElement>('#problems tr[data-id]')) {
+      r.classList.toggle('selected', selection.ids.has(r.dataset.id!));
+    }
+  }
+  const sc = $('#selection-count');
+  sc.hidden = selection.ids.size < 2;
+  sc.textContent = `${selection.ids.size} selected`;
 
   for (const th of document.querySelectorAll<HTMLElement>('th[data-sort]')) {
     th.classList.toggle('sorted', th.dataset.sort === sortKey);
@@ -138,7 +154,7 @@ function problemRow(p: Problem, now: number): HTMLTableRowElement {
     'tr',
     {
       'data-id': p.id,
-      class: [p.id === selectedId ? 'selected' : '', p.stateType === 'SOFT' ? 'soft' : ''].join(' ').trim() || undefined,
+      class: [selection.ids.has(p.id) ? 'selected' : '', p.stateType === 'SOFT' ? 'soft' : ''].join(' ').trim() || undefined,
       tabindex: 0,
     },
     h('td', { title: `${p.host} on ${p.serverName}` }, p.hostDisplayName),
@@ -233,29 +249,74 @@ function label(p: Problem): string {
 
 // ---- Context menu ---------------------------------------------------------
 
+/** Problems the menu acts on: the selection if the row is part of it, else just the row. */
+function targetsFor(p: Problem): Problem[] {
+  if (selection.ids.has(p.id) && selection.ids.size > 1) {
+    return visibleOrder()
+      .filter((id) => selection.ids.has(id))
+      .map(problemById)
+      .filter((x): x is Problem => !!x);
+  }
+  return [p];
+}
+
 async function openMenu(p: Problem, x: number, y: number): Promise<void> {
   const menu = $('#menu');
   const item = (text: string, fn: () => void) =>
     h('button', { role: 'menuitem', onclick: () => (closeMenu(), fn()) }, text);
-  const actions = (await call(api.listActions(p.id))) ?? [];
-  menu.replaceChildren(
-    h('div', { class: 'label' }, label(p)),
-    item('Recheck', () => void call(api.recheck(p.id), `Recheck requested for ${label(p)}`)),
-    item('Acknowledge…', () => acknowledge(p)),
-    item('Schedule downtime…', () => downtime(p)),
-    item('Open in web UI', () => void call(api.openWebUi(p.id))),
-    ...(actions.length ? [h('hr'), ...actions.map((a) => item(a.name, () => void runAction(a.id, a.name, p)))] : []),
-    h('hr'),
-    item('Copy host name', () => void call(api.copyText(p.host))),
-    item('Copy details', () =>
-      void call(api.copyText(`${label(p)}\t${p.state}\t${p.output}`), 'Copied to clipboard'),
-    ),
-  );
+  const targets = targetsFor(p);
+  if (targets.length > 1) {
+    const n = targets.length;
+    menu.replaceChildren(
+      h('div', { class: 'label' }, `${n} selected`),
+      item(`Recheck ${n} items`, () => void recheck(targets)),
+      item(`Acknowledge ${n} items…`, () => acknowledge(targets)),
+      item(`Schedule downtime for ${n} items…`, () => downtime(targets)),
+      h('hr'),
+      item('Copy details', () =>
+        void call(api.copyText(targets.map((t) => `${label(t)}\t${t.state}\t${t.output}`).join('\n')), 'Copied to clipboard'),
+      ),
+      item('Clear selection', () => {
+        selection = { ids: new Set() };
+        render();
+      }),
+    );
+  } else {
+    const actions = (await call(api.listActions(p.id))) ?? [];
+    menu.replaceChildren(
+      h('div', { class: 'label' }, label(p)),
+      item('Recheck', () => void recheck([p])),
+      item('Acknowledge…', () => acknowledge([p])),
+      item('Schedule downtime…', () => downtime([p])),
+      item('Open in web UI', () => void call(api.openWebUi(p.id))),
+      ...(actions.length ? [h('hr'), ...actions.map((a) => item(a.name, () => void runAction(a.id, a.name, p)))] : []),
+      h('hr'),
+      item('Copy host name', () => void call(api.copyText(p.host))),
+      item('Copy details', () => void call(api.copyText(`${label(p)}\t${p.state}\t${p.output}`), 'Copied to clipboard')),
+    );
+  }
   menu.hidden = false;
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.min(x, window.innerWidth - r.width - 4)}px`;
   menu.style.top = `${Math.min(y, window.innerHeight - r.height - 4)}px`;
   (menu.querySelector('button') as HTMLButtonElement | null)?.focus();
+}
+
+/** Run one command over several problems and report the outcome in a single toast. */
+async function bulk(
+  verb: string,
+  targets: Problem[],
+  fn: (p: Problem) => Promise<{ ok: true } | { ok: false; error: { message: string } }>,
+): Promise<void> {
+  const r = await runBulk(targets, async (p) => {
+    const res = await fn(p);
+    return res.ok ? { ok: true as const } : { ok: false as const, error: res.error.message };
+  });
+  toast(bulkSummary(verb, r, label), r.failed.length ? 'error' : 'success');
+}
+
+function recheck(targets: Problem[]): Promise<void> {
+  return bulk('Recheck requested for', targets, (p) => api.recheck(p.id));
 }
 
 function closeMenu(): void {
@@ -281,64 +342,81 @@ function showOutput(title: string, text: string): void {
 
 // ---- Dialogs --------------------------------------------------------------
 
-function dialogForm(id: string, p: Problem): { d: HTMLDialogElement; f: HTMLFormElement } {
+function dialogForm(id: string, targets: Problem[]): { d: HTMLDialogElement; f: HTMLFormElement } {
   const d = $(id) as HTMLDialogElement;
   const f = $('form', d) as HTMLFormElement;
-  $('.target', d).textContent = label(p);
+  const names = targets.map(label);
+  $('.target', d).textContent =
+    names.length === 1 ? names[0]! : `${names.length} items: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''}`;
   return { d, f };
 }
 
-function acknowledge(p: Problem): void {
-  const { d, f } = dialogForm('#ack-dialog', p);
-  (f.elements.namedItem('comment') as HTMLTextAreaElement).value = '';
+function acknowledge(targets: Problem[]): void {
+  const { d, f } = dialogForm('#ack-dialog', targets);
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
+  const defaults = settings?.acknowledge;
+  el('comment').value = defaults?.comment ?? '';
+  el('sticky').checked = defaults?.sticky ?? true;
+  el('notify').checked = defaults?.notify ?? true;
+  el('persistent').checked = defaults?.persistent ?? false;
   d.onclose = () => {
     if (d.returnValue !== 'ok') return;
-    const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
-    void call(
-      api.acknowledge({
-        problemId: p.id,
-        comment: el('comment').value,
-        sticky: el('sticky').checked,
-        notify: el('notify').checked,
-        persistent: el('persistent').checked,
-      }),
-      `Acknowledged ${label(p)}`,
-    );
+    const req = {
+      comment: el('comment').value,
+      sticky: el('sticky').checked,
+      notify: el('notify').checked,
+      persistent: el('persistent').checked,
+    };
+    void bulk('Acknowledged', targets, (p) => api.acknowledge({ problemId: p.id, ...req }));
   };
   d.showModal();
+  el('comment').select();
 }
 
-function downtime(p: Problem): void {
-  const { d, f } = dialogForm('#downtime-dialog', p);
+function downtime(targets: Problem[]): void {
+  const { d, f } = dialogForm('#downtime-dialog', targets);
   const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
+  const defaults = settings?.downtime;
+  const minutes = defaults?.durationMinutes ?? 120;
   const now = Date.now();
   el('start').value = toLocalInput(now);
-  el('end').value = toLocalInput(now + 2 * 3600_000);
-  el('comment').value = '';
+  el('end').value = toLocalInput(now + minutes * 60_000);
+  el('comment').value = defaults?.comment ?? '';
+  el('fixed').checked = defaults?.fixed ?? true;
+  el('duration').value = String(minutes);
   d.onclose = () => {
     if (d.returnValue !== 'ok') return;
     const start = new Date(el('start').value).getTime();
     const end = new Date(el('end').value).getTime();
     if (!(end > start)) return toast('The downtime must end after it starts', 'error');
-    void call(
-      api.downtime({
-        problemId: p.id,
-        comment: el('comment').value,
-        start,
-        end,
-        fixed: el('fixed').checked,
-        durationSeconds: el('fixed').checked ? undefined : Number(el('duration').value) * 60,
-      }),
-      `Downtime scheduled for ${label(p)}`,
-    );
+    const req = {
+      comment: el('comment').value,
+      start,
+      end,
+      fixed: el('fixed').checked,
+      durationSeconds: el('fixed').checked ? undefined : Number(el('duration').value) * 60,
+    };
+    void bulk('Downtime scheduled for', targets, (p) => api.downtime({ problemId: p.id, ...req }));
   };
   d.showModal();
+}
+
+/** Problem ids in on-screen order. */
+function visibleOrder(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('#problems tr[data-id]')].map((r) => r.dataset.id!);
+}
+
+async function loadSettings(): Promise<void> {
+  const cfg = await call(api.getConfig());
+  if (cfg) settings = cfg.settings;
 }
 
 // ---- Wiring ---------------------------------------------------------------
 
 function init(): void {
   loadPrefs();
+  void loadSettings();
+  window.addEventListener('vigil:settings-saved', () => void loadSettings());
   $('#view-toggle').addEventListener('click', () => {
     viewMode = viewMode === 'server' ? 'combined' : 'server';
     savePrefs();
@@ -380,15 +458,21 @@ function init(): void {
 
   const tbody = $('#problems');
   const rowProblem = (e: Event) => problemById((e.target as HTMLElement).closest('tr')?.dataset.id);
+  tbody.addEventListener('mousedown', (e) => {
+    // Stop Shift+click from selecting text across rows.
+    if (e.shiftKey && rowProblem(e)) e.preventDefault();
+  });
   tbody.addEventListener('click', (e) => {
-    selectedId = rowProblem(e)?.id;
+    const p = rowProblem(e);
+    if (!p) return;
+    selection = clickSelect(selection, p.id, visibleOrder(), { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });
     render();
   });
   tbody.addEventListener('contextmenu', (e) => {
     const p = rowProblem(e);
     if (!p) return;
     e.preventDefault();
-    selectedId = p.id;
+    if (!selection.ids.has(p.id)) selection = { ids: new Set([p.id]), anchor: p.id };
     render();
     void openMenu(p, e.clientX, e.clientY);
   });
@@ -404,7 +488,20 @@ function init(): void {
     if (!(e.target as HTMLElement).closest('#menu')) closeMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMenu();
+    if (e.key === 'Escape') {
+      if ($('#menu').hidden && selection.ids.size) {
+        selection = { ids: new Set() };
+        render();
+      }
+      closeMenu();
+    }
+    const typing = (e.target as HTMLElement).closest('input, textarea, select, dialog');
+    if ((e.ctrlKey || e.metaKey) && e.key === 'a' && !typing) {
+      e.preventDefault();
+      const ids = visibleOrder();
+      selection = { ids: new Set(ids), anchor: ids[0] };
+      render();
+    }
     if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key === 'r')) {
       e.preventDefault();
       void call(api.refresh());

@@ -150,3 +150,86 @@ const SUMMARY_ORDER: ProblemState[] = ['DOWN', 'UNREACHABLE', 'CRITICAL', 'UNKNO
 export function groupSummary(g: ServerGroup): Array<[ProblemState, number]> {
   return SUMMARY_ORDER.filter((s) => (g.counts[s] ?? 0) > 0).map((s) => [s, g.counts[s]!]);
 }
+
+export interface Selection {
+  ids: Set<string>;
+  /** Row that Shift+click ranges start from. */
+  anchor?: string;
+}
+
+/**
+ * Selection after a click, like a file manager: plain click selects one row,
+ * Ctrl/Cmd toggles a row, Shift selects the range from the anchor (added to
+ * the selection when Ctrl/Cmd is also held). `order` is the on-screen order.
+ */
+export function clickSelect(
+  sel: Selection,
+  id: string,
+  order: string[],
+  mods: { toggle: boolean; range: boolean },
+): Selection {
+  if (mods.range && sel.anchor && order.includes(sel.anchor) && order.includes(id)) {
+    const a = order.indexOf(sel.anchor);
+    const b = order.indexOf(id);
+    const range = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+    const ids = mods.toggle ? new Set([...sel.ids, ...range]) : new Set(range);
+    return { ids, anchor: sel.anchor };
+  }
+  if (mods.toggle) {
+    const ids = new Set(sel.ids);
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    return { ids, anchor: id };
+  }
+  return { ids: new Set([id]), anchor: id };
+}
+
+/** Drop ids that are no longer on screen (resolved, filtered out, collapsed). */
+export function pruneSelection(sel: Selection, visible: Iterable<string>): Selection {
+  const v = new Set(visible);
+  const ids = new Set([...sel.ids].filter((id) => v.has(id)));
+  return { ids, anchor: sel.anchor && v.has(sel.anchor) ? sel.anchor : undefined };
+}
+
+export interface BulkFailure<T> {
+  item: T;
+  error: string;
+}
+
+export interface BulkResult<T> {
+  succeeded: T[];
+  failed: Array<BulkFailure<T>>;
+}
+
+/** Run `fn` over items with limited concurrency, collecting failures instead of stopping. */
+export async function runBulk<T>(
+  items: T[],
+  fn: (item: T) => Promise<{ ok: true } | { ok: false; error: string }>,
+  concurrency = 4,
+): Promise<BulkResult<T>> {
+  const result: BulkResult<T> = { succeeded: [], failed: [] };
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++]!;
+      try {
+        const r = await fn(item);
+        if (r.ok) result.succeeded.push(item);
+        else result.failed.push({ item, error: r.error });
+      } catch (err) {
+        result.failed.push({ item, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return result;
+}
+
+/** One-line summary such as "Acknowledged 5 of 6. 1 failed: db01: not authorized". */
+export function bulkSummary<T>(verb: string, r: BulkResult<T>, name: (t: T) => string): string {
+  const total = r.succeeded.length + r.failed.length;
+  if (r.failed.length === 0) return total === 1 ? `${verb} ${name(r.succeeded[0]!)}` : `${verb} ${total} items`;
+  const first = r.failed.slice(0, 3).map((f) => `${name(f.item)}: ${f.error}`);
+  const more = r.failed.length > 3 ? ` (and ${r.failed.length - 3} more)` : '';
+  return `${verb} ${r.succeeded.length} of ${total}. ${r.failed.length} failed: ${first.join('; ')}${more}`;
+}

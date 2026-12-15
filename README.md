@@ -14,7 +14,12 @@ with TypeScript and Electron as a replacement for Nagstamon.
   `cmd.cgi`).
 - **SOCKS5 proxy per server**, with optional user name and password and remote
   DNS (`socks5h`). TLS certificates are still verified through the tunnel.
-- **Acknowledge, schedule downtime and recheck** from the right-click menu.
+- **Acknowledge, schedule downtime and recheck** from the right-click menu,
+  for one problem or many: select rows with Ctrl/Cmd+click, Shift+click for
+  a range, or Ctrl/Cmd+A, and the command runs on every selected problem
+  (across servers) with one summary of what worked and what failed.
+- **Default acknowledgement and downtime values** (comment, sticky, notify,
+  persistent, downtime length) set once in Settings › General.
 - **Custom actions**: run a program or open a URL for a host or service, with
   `$HOST$`, `$SERVICE$`, `$STATE$`, `$OUTPUT$` and other variables. Programs are
   started directly, without a shell, so plugin output or host names can never

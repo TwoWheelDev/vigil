@@ -80,3 +80,17 @@ describe('IcingaWeb2 servers', () => {
     expect(() => parseServer({ ...serverConfig({ type: 'icingaweb2' }), icingaWebBackend: 'ido' })).toThrow();
   });
 });
+
+describe('acknowledge and downtime defaults', () => {
+  it('fills defaults for older config files', () => {
+    const cfg = parseConfig({ settings: { pollIntervalSeconds: 30 } });
+    expect(cfg.settings.acknowledge).toEqual({ comment: '', sticky: true, notify: true, persistent: false });
+    expect(cfg.settings.downtime).toEqual({ comment: '', durationMinutes: 120, fixed: true });
+  });
+
+  it('keeps a configured default comment and validates the length', () => {
+    const cfg = parseConfig({ settings: { acknowledge: { comment: 'Investigating', notify: false } } });
+    expect(cfg.settings.acknowledge).toMatchObject({ comment: 'Investigating', notify: false, sticky: true });
+    expect(() => parseConfig({ settings: { downtime: { durationMinutes: 0 } } })).toThrow(/durationMinutes/);
+  });
+});

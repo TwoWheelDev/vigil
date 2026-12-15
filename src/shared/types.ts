@@ -178,6 +178,19 @@ export interface AppSettings {
   notifyOnNewProblems: boolean;
   playSound: boolean;
   startMinimized: boolean;
+  /** Pre-filled values for the Acknowledge dialog. */
+  acknowledge: {
+    comment: string;
+    sticky: boolean;
+    notify: boolean;
+    persistent: boolean;
+  };
+  /** Pre-filled values for the Schedule downtime dialog. */
+  downtime: {
+    comment: string;
+    durationMinutes: number;
+    fixed: boolean;
+  };
 }
 
 export interface AppConfig {

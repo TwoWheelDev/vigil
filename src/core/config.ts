@@ -97,6 +97,21 @@ export const configSchema = z.object({
       notifyOnNewProblems: z.boolean().default(true),
       playSound: z.boolean().default(false),
       startMinimized: z.boolean().default(false),
+      acknowledge: z
+        .object({
+          comment: z.string().default(''),
+          sticky: z.boolean().default(true),
+          notify: z.boolean().default(true),
+          persistent: z.boolean().default(false),
+        })
+        .prefault({}),
+      downtime: z
+        .object({
+          comment: z.string().default(''),
+          durationMinutes: z.number().int().min(1).max(525600).default(120),
+          fixed: z.boolean().default(true),
+        })
+        .prefault({}),
     })
     .prefault({}),
   servers: z.array(serverSchema).default([]),

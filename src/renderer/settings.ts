@@ -74,6 +74,30 @@ function renderGeneral(panel: HTMLElement): void {
       check(s, 'playSound', 'Play notification sound'),
       check(s, 'startMinimized', 'Start minimized to the tray'),
     ),
+    h('fieldset', {}, h('legend', {}, 'Acknowledge defaults'),
+      h('label', {}, 'Default comment', h('textarea', {
+        rows: 2,
+        value: s.acknowledge.comment,
+        placeholder: 'e.g. Investigating – see ops channel',
+        oninput: (e) => (s.acknowledge.comment = (e.target as HTMLTextAreaElement).value),
+      })),
+      h('div', { class: 'grid' },
+        check(s.acknowledge, 'sticky', 'Sticky'),
+        check(s.acknowledge, 'notify', 'Send notification'),
+        check(s.acknowledge, 'persistent', 'Persistent comment'),
+      ),
+    ),
+    h('fieldset', {}, h('legend', {}, 'Downtime defaults'),
+      h('label', {}, 'Default comment', h('textarea', {
+        rows: 2,
+        value: s.downtime.comment,
+        oninput: (e) => (s.downtime.comment = (e.target as HTMLTextAreaElement).value),
+      })),
+      h('div', { class: 'grid' },
+        text(s.downtime, 'durationMinutes', 'Default length (minutes)', { type: 'number' }),
+        check(s.downtime, 'fixed', 'Fixed'),
+      ),
+    ),
   );
 }
 
@@ -482,6 +506,7 @@ export async function openSettings(tab: Tab = 'general'): Promise<void> {
       return;
     }
     d.close('ok');
+    window.dispatchEvent(new Event('vigil:settings-saved'));
     toast('Settings saved', 'success');
   };
   d.showModal();
