@@ -143,7 +143,9 @@ function updateTray(): void {
   if (!tray || !poller) return;
   const s = poller.snapshot();
   tray.setImage(nativeImage.createFromBuffer(circlePng(32, trayColor(s))).resize({ width: 16, height: 16 }));
-  tray.setToolTip(trayTooltip(s));
+  const tip = trayTooltip(s);
+  // Windows truncates tray tooltips at 127 characters.
+  tray.setToolTip(process.platform === 'win32' && tip.length > 127 ? `${tip.slice(0, 126)}…` : tip);
   if (process.platform === 'darwin') {
     const n = s.problems.length;
     tray.setTitle(n ? String(n) : '');

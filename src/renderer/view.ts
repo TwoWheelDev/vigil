@@ -1,5 +1,5 @@
 /** Pure view helpers (no DOM), unit-tested. */
-import type { Problem } from '../shared/types';
+import type { Problem, ProblemState, ServerStatus } from '../shared/types';
 
 export type SortKey = 'host' | 'service' | 'state' | 'flags' | 'lastCheck' | 'duration' | 'attempt' | 'output';
 
@@ -120,4 +120,33 @@ export function splitArgs(s: string): string[] {
 /** Inverse of splitArgs, quoting only where needed. */
 export function joinArgs(args: string[]): string {
   return args.map((a) => (a === '' || /[\s"']/.test(a) ? `"${a.replace(/(["\\])/g, '\\$1')}"` : a)).join(' ');
+}
+
+export interface ServerGroup {
+  server: ServerStatus;
+  problems: Problem[];
+  /** Problems per state within this server. */
+  counts: Partial<Record<ProblemState, number>>;
+}
+
+/**
+ * Split problems into one group per server, in the configured server order.
+ * Every server gets a group, even with no problems, so its health is visible.
+ */
+export function groupByServer(problems: Problem[], servers: ServerStatus[]): ServerGroup[] {
+  const groups = new Map<string, ServerGroup>(servers.map((s) => [s.serverId, { server: s, problems: [], counts: {} }]));
+  for (const p of problems) {
+    const g = groups.get(p.serverId);
+    if (!g) continue;
+    g.problems.push(p);
+    g.counts[p.state] = (g.counts[p.state] ?? 0) + 1;
+  }
+  return [...groups.values()];
+}
+
+const SUMMARY_ORDER: ProblemState[] = ['DOWN', 'UNREACHABLE', 'CRITICAL', 'UNKNOWN', 'WARNING', 'PENDING'];
+
+/** States present in a group, most severe first, e.g. [["CRITICAL", 2], ["WARNING", 1]]. */
+export function groupSummary(g: ServerGroup): Array<[ProblemState, number]> {
+  return SUMMARY_ORDER.filter((s) => (g.counts[s] ?? 0) > 0).map((s) => [s, g.counts[s]!]);
 }

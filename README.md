@@ -25,6 +25,10 @@ with TypeScript and Electron as a replacement for Nagstamon.
   services on down/unreachable/acknowledged/downtime hosts, minimum age, and
   regex filters on host, service, status information, duration, attempt and
   groups, each with "reverse".
+- **Problems grouped by server**: each server gets its own collapsible section
+  with its health, problem counts, last update and any connection error, so
+  different areas are easy to tell apart. Switch to a single combined list
+  with *View* in the toolbar; both choices are remembered.
 - **Tray icon** coloured by the worst visible state, desktop notifications for
   new problems, search, sortable columns, light and dark themes.
 - **Error handling**: every failure is classified (DNS, refused, timeout, TLS,

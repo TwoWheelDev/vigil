@@ -23,17 +23,36 @@ export function trayColor(s: Snapshot): Rgb {
   return STATE_COLORS.ok;
 }
 
-export function trayTooltip(s: Snapshot): string {
-  const c = s.counts;
+function summarise(c: Partial<Record<string, number>>): string[] {
   const parts: string[] = [];
   if (c.DOWN) parts.push(`${c.DOWN} down`);
   if (c.UNREACHABLE) parts.push(`${c.UNREACHABLE} unreachable`);
   if (c.CRITICAL) parts.push(`${c.CRITICAL} critical`);
   if (c.WARNING) parts.push(`${c.WARNING} warning`);
   if (c.UNKNOWN) parts.push(`${c.UNKNOWN} unknown`);
-  const errors = s.servers.filter((x) => x.health === 'error').length;
-  if (errors) parts.push(`${errors} server${errors > 1 ? 's' : ''} unreachable`);
-  return `Vigil: ${parts.length ? parts.join(', ') : 'all OK'}`;
+  return parts;
+}
+
+/**
+ * Tray tooltip. With one server: "Vigil: 1 down, 2 warning". With several,
+ * one line per server so each area can be told apart at a glance.
+ */
+export function trayTooltip(s: Snapshot): string {
+  const servers = s.servers.filter((x) => x.health !== 'disabled');
+  if (servers.length <= 1) {
+    const parts = summarise(s.counts);
+    const errors = s.servers.filter((x) => x.health === 'error').length;
+    if (errors) parts.push(`${errors} server${errors > 1 ? 's' : ''} unreachable`);
+    return `Vigil: ${parts.length ? parts.join(', ') : 'all OK'}`;
+  }
+  const lines = servers.map((srv) => {
+    if (srv.health === 'error') return `${srv.serverName}: unreachable`;
+    const counts: Record<string, number> = {};
+    for (const p of s.problems) if (p.serverId === srv.serverId) counts[p.state] = (counts[p.state] ?? 0) + 1;
+    const parts = summarise(counts);
+    return `${srv.serverName}: ${parts.length ? parts.join(', ') : srv.health === 'pending' ? 'loading' : 'OK'}`;
+  });
+  return ['Vigil', ...lines].join('\n');
 }
 
 const CRC_TABLE = (() => {

@@ -112,3 +112,24 @@ legend { color: var(--muted); padding: 0 4px; }
 .regex-row { display: grid; grid-template-columns: 140px 1fr auto auto; gap: 8px; align-items: center; margin-bottom: 6px; }
 .editor { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; margin: 8px 0; }
 .editor .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+/* Per-server groups */
+tbody.group tr.group-header th {
+  position: sticky; top: 28px; z-index: 1; cursor: default; font-weight: 400;
+  background: color-mix(in srgb, var(--panel) 85%, var(--accent) 15%);
+  border-top: 2px solid var(--border); padding: 4px 8px;
+}
+tbody.group.error tr.group-header th { background: color-mix(in srgb, var(--panel) 85%, var(--critical) 15%); }
+tr.group-header th > * { vertical-align: middle; }
+.group-toggle { border: none; background: none; padding: 2px 4px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.group-toggle .caret { width: 10px; color: var(--muted); }
+.group-name { font-size: 14px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pending); display: inline-block; }
+.dot.ok { background: var(--ok); }
+.dot.error { background: var(--critical); }
+.chip.small { font-size: 11px; padding: 1px 6px; margin-left: 4px; }
+.group-status { color: var(--muted); font-size: 12px; margin-left: 10px; }
+.group-status.error { color: var(--critical); font-weight: 600; }
+.group-refresh { float: right; padding: 0 8px; border: none; background: none; color: var(--muted); font-size: 15px; }
+.group-refresh:hover { color: var(--accent); }
+tr.group-empty td { color: var(--muted); font-style: italic; padding: 6px 30px; }

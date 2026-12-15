@@ -2,6 +2,7 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { STATE_COLORS, circlePng, trayColor, trayTooltip } from '../src/core/icon';
 import type { ProblemState, ServerStatus, Snapshot } from '../src/shared/types';
+import { problem } from './helpers/factories';
 
 const snap = (counts: Partial<Record<ProblemState, number>>, servers: Partial<ServerStatus>[] = []): Snapshot => ({
   takenAt: 0,
@@ -22,11 +23,26 @@ describe('trayColor', () => {
 });
 
 describe('trayTooltip', () => {
-  it('summarises counts and server errors', () => {
+  it('summarises counts and errors for a single server', () => {
     expect(trayTooltip(snap({}))).toBe('Vigil: all OK');
-    expect(trayTooltip(snap({ DOWN: 1, WARNING: 2 }, [{ health: 'error' }, { health: 'error' }]))).toBe(
-      'Vigil: 1 down, 2 warning, 2 servers unreachable',
+    expect(trayTooltip(snap({ DOWN: 1, WARNING: 2 }, [{ health: 'error' }]))).toBe(
+      'Vigil: 1 down, 2 warning, 1 server unreachable',
     );
+  });
+
+  it('gives one line per server when there are several', () => {
+    const s = snap({}, [
+      { serverId: 'a', serverName: 'Prod' },
+      { serverId: 'b', serverName: 'DMZ', health: 'error' },
+      { serverId: 'c', serverName: 'Lab' },
+      { serverId: 'd', serverName: 'Old', health: 'disabled' },
+    ]);
+    s.problems = [
+      problem({ serverId: 'a', state: 'CRITICAL' }),
+      problem({ serverId: 'a', host: 'x', state: 'CRITICAL' }),
+      problem({ serverId: 'a', host: 'y', state: 'WARNING' }),
+    ];
+    expect(trayTooltip(s)).toBe('Vigil\nProd: 2 critical, 1 warning\nDMZ: unreachable\nLab: OK');
   });
 });
 

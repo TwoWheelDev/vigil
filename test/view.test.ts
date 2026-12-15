@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { flagsOf, formatAgo, formatDurationShort, joinArgs, matchesSearch, sortBy, splitArgs, toLocalInput } from '../src/renderer/view';
+import {
+  flagsOf,
+  formatAgo,
+  formatDurationShort,
+  groupByServer,
+  groupSummary,
+  joinArgs,
+  matchesSearch,
+  sortBy,
+  splitArgs,
+  toLocalInput,
+} from '../src/renderer/view';
 import { problem } from './helpers/factories';
 
 describe('formatting', () => {
@@ -64,5 +75,32 @@ describe('splitArgs / joinArgs', () => {
   it('round-trips', () => {
     const args = ['-e', 'a b', 'say "hi"', '', '$HOST$'];
     expect(splitArgs(joinArgs(args))).toEqual(args);
+  });
+});
+
+describe('groupByServer', () => {
+  const servers = [
+    { serverId: 'b', serverName: 'B', health: 'ok' as const, problemCount: 2 },
+    { serverId: 'a', serverName: 'A', health: 'error' as const, problemCount: 0 },
+    { serverId: 'c', serverName: 'C', health: 'ok' as const, problemCount: 0 },
+  ];
+  const p1 = problem({ serverId: 'b', host: 'x', state: 'WARNING' });
+  const p2 = problem({ serverId: 'b', host: 'y', state: 'CRITICAL' });
+  const p3 = problem({ serverId: 'gone', host: 'z' });
+
+  it('keeps server order, includes servers without problems and drops orphans', () => {
+    const groups = groupByServer([p1, p2, p3], servers);
+    expect(groups.map((g) => g.server.serverId)).toEqual(['b', 'a', 'c']);
+    expect(groups[0]!.problems).toEqual([p1, p2]);
+    expect(groups[1]!.problems).toEqual([]);
+  });
+
+  it('summarises each group, most severe first', () => {
+    const [b, a] = groupByServer([p1, p2], servers);
+    expect(groupSummary(b!)).toEqual([
+      ['CRITICAL', 1],
+      ['WARNING', 1],
+    ]);
+    expect(groupSummary(a!)).toEqual([]);
   });
 });

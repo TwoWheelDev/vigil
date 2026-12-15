@@ -1,8 +1,19 @@
 import type { VigilApi } from '../shared/ipc';
-import type { Problem, ProblemState, Snapshot } from '../shared/types';
+import type { Problem, ProblemState, ServerStatus, Snapshot } from '../shared/types';
 import { $, call, h, toast } from './dom.js';
 import { openSettings } from './settings.js';
-import { SortKey, flagsOf, formatAgo, formatDurationShort, matchesSearch, sortBy, toLocalInput } from './view.js';
+import {
+  type ServerGroup,
+  SortKey,
+  flagsOf,
+  formatAgo,
+  formatDurationShort,
+  groupByServer,
+  groupSummary,
+  matchesSearch,
+  sortBy,
+  toLocalInput,
+} from './view.js';
 
 declare global {
   interface Window {
@@ -16,6 +27,8 @@ let sortKey: SortKey | undefined;
 let sortAsc = true;
 let search = '';
 let selectedId: string | undefined;
+let viewMode: 'server' | 'combined' = 'server';
+let collapsed = new Set<string>();
 
 const CHIP_ORDER: ProblemState[] = ['DOWN', 'UNREACHABLE', 'CRITICAL', 'UNKNOWN', 'WARNING'];
 
@@ -27,50 +40,68 @@ function render(): void {
   );
   counts.replaceChildren(...(chips.length ? chips : [h('span', { class: 'chip all-ok' }, 'All OK')]));
 
+  const grouped = viewMode === 'server' && snapshot.servers.length > 1;
   const servers = $('#servers');
+  servers.hidden = grouped;
   servers.replaceChildren(
-    ...snapshot.servers.map((s) =>
-      h(
-        'span',
-        {
-          class: `server ${s.health}`,
-          title:
-            s.health === 'error'
-              ? `${s.error ?? 'Error'}${s.nextPollInSeconds !== undefined ? `\nRetrying in ${s.nextPollInSeconds}s` : ''}`
-              : s.lastSuccess
-                ? `Last update ${formatAgo(s.lastSuccess, Date.now())}`
-                : '',
-        },
-        h('span', { class: 'dot' }),
-        s.serverName,
-        s.health === 'error' ? `: ${s.error ?? 'error'}` : s.health === 'disabled' ? ' (disabled)' : '',
-      ),
-    ),
+    ...(grouped
+      ? []
+      : snapshot.servers.map((s) =>
+          h(
+            'span',
+            { class: `server ${s.health}`, title: serverTitle(s) },
+            h('span', { class: 'dot' }),
+            s.serverName,
+            s.health === 'error' ? `: ${s.error ?? 'error'}` : s.health === 'disabled' ? ' (disabled)' : '',
+          ),
+        )),
   );
+  $('#view-toggle').textContent = viewMode === 'server' ? 'View: by server' : 'View: combined';
+  ($('#view-toggle') as HTMLButtonElement).hidden = snapshot.servers.length <= 1;
 
-  const rows = sortBy(snapshot.problems.filter((p) => matchesSearch(p, search)), sortKey, sortAsc);
+  const visible = snapshot.problems.filter((p) => matchesSearch(p, search));
   const now = Date.now();
-  const tbody = $('#problems tbody');
-  tbody.replaceChildren(
-    ...rows.map((p) =>
-      h(
-        'tr',
-        {
-          'data-id': p.id,
-          class: [p.id === selectedId ? 'selected' : '', p.stateType === 'SOFT' ? 'soft' : ''].join(' ').trim() || undefined,
-          tabindex: 0,
-        },
-        h('td', { title: `${p.host} on ${p.serverName}` }, p.hostDisplayName),
-        h('td', { title: p.service ?? '' }, p.serviceDisplayName ?? ''),
-        h('td', { class: `state s-${p.state}` }, p.state),
-        h('td', {}, ...flagsOf(p).map((f) => h('span', { class: 'flag', title: f.title }, f.label))),
-        h('td', { title: p.lastCheck ? new Date(p.lastCheck).toLocaleString() : '' }, formatAgo(p.lastCheck, now)),
-        h('td', {}, formatDurationShort(p.durationSeconds)),
-        h('td', {}, p.attempt),
-        h('td', { class: 'output' }, p.output),
-      ),
-    ),
-  );
+  const table = $('#problems');
+  for (const old of table.querySelectorAll('tbody')) old.remove();
+
+  if (grouped) {
+    for (const g of groupByServer(visible, snapshot.servers)) {
+      if (search && g.problems.length === 0) continue;
+      const id = g.server.serverId;
+      const isCollapsed = collapsed.has(id);
+      const tbody = h('tbody', { class: `group ${g.server.health}${isCollapsed ? ' collapsed' : ''}`, 'data-server': id });
+      tbody.append(groupHeader(g, isCollapsed));
+      if (!isCollapsed) {
+        const rows = sortBy(g.problems, sortKey, sortAsc).map((p) => problemRow(p, now));
+        tbody.append(
+          ...(rows.length
+            ? rows
+            : [
+                h(
+                  'tr',
+                  { class: 'group-empty' },
+                  h(
+                    'td',
+                    { colspan: 8 },
+                    g.server.health === 'error'
+                      ? 'No data: the server could not be reached.'
+                      : g.server.health === 'pending'
+                        ? 'Loading…'
+                        : g.server.health === 'disabled'
+                          ? 'Disabled in settings.'
+                          : 'All OK',
+                  ),
+                ),
+              ]),
+        );
+      }
+      table.append(tbody);
+    }
+  } else {
+    const rows = sortBy(visible, sortKey, sortAsc);
+    table.append(h('tbody', {}, ...rows.map((p) => problemRow(p, now))));
+  }
+  const rowCount = visible.length;
 
   for (const th of document.querySelectorAll<HTMLElement>('th[data-sort]')) {
     th.classList.toggle('sorted', th.dataset.sort === sortKey);
@@ -81,7 +112,7 @@ function render(): void {
   if (snapshot.servers.length === 0) {
     empty.hidden = false;
     empty.replaceChildren('No servers configured yet. ', h('button', { onclick: () => void openSettings('servers') }, 'Add a server'));
-  } else if (rows.length === 0) {
+  } else if (rowCount === 0 && !grouped) {
     empty.hidden = false;
     empty.replaceChildren(
       search
@@ -93,6 +124,103 @@ function render(): void {
             : 'Everything is OK.',
     );
   } else empty.hidden = true;
+}
+
+function serverTitle(s: ServerStatus): string {
+  if (s.health === 'error') {
+    return `${s.error ?? 'Error'}${s.nextPollInSeconds !== undefined ? `\nRetrying in ${s.nextPollInSeconds}s` : ''}`;
+  }
+  return s.lastSuccess ? `Last update ${formatAgo(s.lastSuccess, Date.now())}` : '';
+}
+
+function problemRow(p: Problem, now: number): HTMLTableRowElement {
+  return h(
+    'tr',
+    {
+      'data-id': p.id,
+      class: [p.id === selectedId ? 'selected' : '', p.stateType === 'SOFT' ? 'soft' : ''].join(' ').trim() || undefined,
+      tabindex: 0,
+    },
+    h('td', { title: `${p.host} on ${p.serverName}` }, p.hostDisplayName),
+    h('td', { title: p.service ?? '' }, p.serviceDisplayName ?? ''),
+    h('td', { class: `state s-${p.state}` }, p.state),
+    h('td', {}, ...flagsOf(p).map((f) => h('span', { class: 'flag', title: f.title }, f.label))),
+    h('td', { title: p.lastCheck ? new Date(p.lastCheck).toLocaleString() : '' }, formatAgo(p.lastCheck, now)),
+    h('td', {}, formatDurationShort(p.durationSeconds)),
+    h('td', {}, p.attempt),
+    h('td', { class: 'output' }, p.output),
+  );
+}
+
+function groupHeader(g: ServerGroup, isCollapsed: boolean): HTMLTableRowElement {
+  const s = g.server;
+  const summary = groupSummary(g);
+  const status =
+    s.health === 'error'
+      ? s.error ?? 'Error'
+      : s.health === 'disabled'
+        ? 'disabled'
+        : s.lastSuccess
+          ? `updated ${formatAgo(s.lastSuccess, Date.now())}`
+          : 'loading…';
+  return h(
+    'tr',
+    { class: 'group-header' },
+    h(
+      'th',
+      { colspan: 8 },
+      h(
+        'button',
+        {
+          class: 'group-toggle',
+          'aria-expanded': String(!isCollapsed),
+          title: isCollapsed ? 'Expand' : 'Collapse',
+          onclick: () => toggleCollapsed(s.serverId),
+        },
+        h('span', { class: 'caret' }, isCollapsed ? '▸' : '▾'),
+        h('span', { class: `dot ${s.health}` }),
+        h('span', { class: 'group-name' }, s.serverName),
+      ),
+      ...(summary.length
+        ? summary.map(([state, n]) => h('span', { class: `chip small s-${state}` }, `${n} ${state}`))
+        : s.health === 'ok'
+          ? [h('span', { class: 'chip small all-ok' }, 'OK')]
+          : []),
+      h('span', { class: `group-status ${s.health}`, title: serverTitle(s) }, status),
+      h(
+        'button',
+        { class: 'group-refresh', title: `Refresh ${s.serverName}`, onclick: () => void call(api.refresh(s.serverId)) },
+        '↻',
+      ),
+    ),
+  );
+}
+
+function toggleCollapsed(serverId: string): void {
+  if (collapsed.has(serverId)) collapsed.delete(serverId);
+  else collapsed.add(serverId);
+  savePrefs();
+  render();
+}
+
+const PREFS_KEY = 'vigil.view';
+
+function loadPrefs(): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as { mode?: string; collapsed?: string[] };
+    viewMode = raw.mode === 'combined' ? 'combined' : 'server';
+    collapsed = new Set(Array.isArray(raw.collapsed) ? raw.collapsed : []);
+  } catch {
+    // Bad stored prefs just mean defaults.
+  }
+}
+
+function savePrefs(): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ mode: viewMode, collapsed: [...collapsed] }));
+  } catch {
+    // Storage full or unavailable: the view still works for this session.
+  }
 }
 
 function problemById(id: string | undefined): Problem | undefined {
@@ -210,6 +338,12 @@ function downtime(p: Problem): void {
 // ---- Wiring ---------------------------------------------------------------
 
 function init(): void {
+  loadPrefs();
+  $('#view-toggle').addEventListener('click', () => {
+    viewMode = viewMode === 'server' ? 'combined' : 'server';
+    savePrefs();
+    render();
+  });
   api.onSnapshot((s) => {
     snapshot = s;
     render();
@@ -244,7 +378,7 @@ function init(): void {
     });
   }
 
-  const tbody = $('#problems tbody');
+  const tbody = $('#problems');
   const rowProblem = (e: Event) => problemById((e.target as HTMLElement).closest('tr')?.dataset.id);
   tbody.addEventListener('click', (e) => {
     selectedId = rowProblem(e)?.id;
