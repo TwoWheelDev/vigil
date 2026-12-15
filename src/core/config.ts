@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AppConfig, CustomAction, ServerConfig } from '../shared/types';
 import { validateAction } from './actions';
+import { UI_SCALE_MAX, UI_SCALE_MIN } from '../shared/ui';
 import { VigilError } from './errors';
 import { defaultFilters, validateFilters } from './filters';
 
@@ -97,6 +98,8 @@ export const configSchema = z.object({
       notifyOnNewProblems: z.boolean().default(true),
       playSound: z.boolean().default(false),
       startMinimized: z.boolean().default(false),
+      theme: z.enum(['system', 'light', 'dark']).default('system'),
+      uiScale: z.number().int().min(UI_SCALE_MIN).max(UI_SCALE_MAX).default(100),
       acknowledge: z
         .object({
           comment: z.string().default(''),

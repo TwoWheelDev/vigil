@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-mkdirSync(join(root, 'dist/renderer'), { recursive: true });
+mkdirSync(join(root, 'dist/web/renderer'), { recursive: true });
 for (const f of ['index.html', 'styles.css']) {
-  cpSync(join(root, 'src/renderer', f), join(root, 'dist/renderer', f));
+  cpSync(join(root, 'src/renderer', f), join(root, 'dist/web/renderer', f));
 }

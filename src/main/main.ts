@@ -10,6 +10,7 @@ import {
   clipboard,
   ipcMain,
   nativeImage,
+  nativeTheme,
   safeStorage,
   shell,
 } from 'electron';
@@ -31,6 +32,7 @@ import {
   webUiUrlFor,
 } from '../core';
 import { CHANNELS, type IpcResult } from '../shared/ipc';
+import { stepUiScale } from '../shared/ui';
 import type { AcknowledgeRequest, AppConfig, DowntimeRequest, Problem, ServerConfig } from '../shared/types';
 import { log } from './log';
 
@@ -63,6 +65,7 @@ async function start(): Promise<void> {
   const loaded = await store.load();
   config = loaded.config;
 
+  nativeTheme.themeSource = config.settings.theme;
   registerIpc();
   createTray();
   createWindow(!config.settings.startMinimized || config.servers.length === 0);
@@ -96,7 +99,20 @@ function createWindow(show: boolean): void {
       sandbox: true,
     },
   });
-  void win.loadFile(join(__dirname, '..', 'renderer', 'index.html'));
+  void win.loadFile(join(__dirname, '..', 'web', 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', applyAppearance);
+  // Ctrl/Cmd + plus/minus/0 change the interface size and remember it.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    const key = input.key;
+    let next: number | undefined;
+    if (key === '=' || key === '+') next = stepUiScale(config.settings.uiScale, 1);
+    else if (key === '-' || key === '_') next = stepUiScale(config.settings.uiScale, -1);
+    else if (key === '0') next = 100;
+    if (next === undefined) return;
+    event.preventDefault();
+    void setUiScale(next);
+  });
   // Links never navigate the app window.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -106,6 +122,22 @@ function createWindow(show: boolean): void {
       win?.hide();
     }
   });
+}
+
+/** Apply theme and interface size from the settings. */
+function applyAppearance(): void {
+  nativeTheme.themeSource = config.settings.theme;
+  win?.webContents.setZoomFactor(config.settings.uiScale / 100);
+}
+
+async function setUiScale(scale: number): Promise<void> {
+  if (scale === config.settings.uiScale) return;
+  try {
+    config = await store.save({ ...config, settings: { ...config.settings, uiScale: scale } });
+    applyAppearance();
+  } catch (err) {
+    log.warn('Could not save interface size', err);
+  }
 }
 
 function showWindow(): void {
@@ -200,6 +232,7 @@ function registerIpc(): void {
     const saved = await store.save(parseConfig(cfg));
     config = saved;
     poller?.updateConfig(saved);
+    applyAppearance();
     return saved;
   });
   handle(CHANNELS.testServer, async (cfg: ServerConfig) => {

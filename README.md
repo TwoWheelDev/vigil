@@ -35,7 +35,12 @@ with TypeScript and Electron as a replacement for Nagstamon.
   different areas are easy to tell apart. Switch to a single combined list
   with *View* in the toolbar; both choices are remembered.
 - **Tray icon** coloured by the worst visible state, desktop notifications for
-  new problems, search, sortable columns, light and dark themes.
+  new problems, search, sortable columns.
+- **Light and dark themes** (follow the OS or force one with the toolbar
+  button) with status colours that are contrast-checked in tests: every label
+  meets WCAG AA, and DOWN is clearly distinct from CRITICAL.
+- **Adjustable interface size** (70–250%) for high-DPI screens: Settings ›
+  General, or Ctrl/Cmd +, Ctrl/Cmd − and Ctrl/Cmd 0.
 - **Error handling**: every failure is classified (DNS, refused, timeout, TLS,
   proxy, auth, permissions, bad URL, bad JSON…) and shown per server with a
   hint on how to fix it. One failing server never hides the others. Transient

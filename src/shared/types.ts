@@ -178,6 +178,10 @@ export interface AppSettings {
   notifyOnNewProblems: boolean;
   playSound: boolean;
   startMinimized: boolean;
+  /** Colour theme: follow the OS, or force light/dark. */
+  theme: 'system' | 'light' | 'dark';
+  /** Interface size in percent (zoom), for high-DPI screens. */
+  uiScale: number;
   /** Pre-filled values for the Acknowledge dialog. */
   acknowledge: {
     comment: string;
