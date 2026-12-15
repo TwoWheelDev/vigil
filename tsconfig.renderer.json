@@ -6,7 +6,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist/web"
   },
   "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts"]
 }

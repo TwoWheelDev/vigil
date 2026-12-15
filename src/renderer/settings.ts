@@ -1,5 +1,6 @@
 import type { AppConfig, CustomAction, FilterConfig, RegexFilter, ServerConfig } from '../shared/types';
 import { $, call, h, toast } from './dom.js';
+import { UI_SCALE_STEPS } from '../shared/ui.js';
 import { joinArgs, splitArgs } from './view.js';
 
 type Tab = 'general' | 'servers' | 'filters' | 'actions';
@@ -73,6 +74,17 @@ function renderGeneral(panel: HTMLElement): void {
       check(s, 'notifyOnNewProblems', 'Desktop notification for new problems'),
       check(s, 'playSound', 'Play notification sound'),
       check(s, 'startMinimized', 'Start minimized to the tray'),
+      select(s, 'theme', 'Theme', [
+        ['system', 'Follow system'],
+        ['light', 'Light'],
+        ['dark', 'Dark'],
+      ]),
+      h('label', {}, 'Interface size',
+        h('select', {
+          onchange: (e) => (s.uiScale = Number((e.target as HTMLSelectElement).value)),
+        }, ...UI_SCALE_STEPS.map((v) => h('option', { value: String(v), selected: s.uiScale === v }, `${v}%${v === 100 ? ' (default)' : ''}`))),
+      ),
+      h('p', { class: 'hint full' }, 'Tip: Ctrl/Cmd + and Ctrl/Cmd − change the size at any time; Ctrl/Cmd 0 resets it.'),
     ),
     h('fieldset', {}, h('legend', {}, 'Acknowledge defaults'),
       h('label', {}, 'Default comment', h('textarea', {

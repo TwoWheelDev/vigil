@@ -1,5 +1,6 @@
 import type { VigilApi } from '../shared/ipc';
 import type { AppSettings, Problem, ProblemState, ServerStatus, Snapshot } from '../shared/types';
+import { THEMES, resolveTheme, themeVars } from '../shared/palette.js';
 import { $, call, h, toast } from './dom.js';
 import { openSettings } from './settings.js';
 import {
@@ -409,13 +410,44 @@ function visibleOrder(): string[] {
 async function loadSettings(): Promise<void> {
   const cfg = await call(api.getConfig());
   if (cfg) settings = cfg.settings;
+  applyTheme();
+}
+
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function applyTheme(): void {
+  const setting = settings?.theme ?? 'system';
+  const name = resolveTheme(setting, darkQuery.matches);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(themeVars(THEMES[name]))) root.style.setProperty(k, v);
+  root.style.colorScheme = name;
+  root.dataset.theme = name;
+  const btn = $('#theme-toggle');
+  btn.textContent = setting === 'system' ? '◐' : setting === 'dark' ? '☾' : '☀';
+  btn.title = `Theme: ${setting === 'system' ? `follow system (${name})` : setting}. Click to change.`;
+}
+
+/** Cycle System → Light → Dark and save. */
+async function cycleTheme(): Promise<void> {
+  const cfg = await call(api.getConfig());
+  if (!cfg) return;
+  const order = ['system', 'light', 'dark'] as const;
+  const next = order[(order.indexOf(cfg.settings.theme) + 1) % order.length]!;
+  const saved = await call(api.saveConfig({ ...cfg, settings: { ...cfg.settings, theme: next } }));
+  if (saved) {
+    settings = saved.settings;
+    applyTheme();
+  }
 }
 
 // ---- Wiring ---------------------------------------------------------------
 
 function init(): void {
   loadPrefs();
+  applyTheme();
   void loadSettings();
+  darkQuery.addEventListener('change', applyTheme);
+  $('#theme-toggle').addEventListener('click', () => void cycleTheme());
   window.addEventListener('vigil:settings-saved', () => void loadSettings());
   $('#view-toggle').addEventListener('click', () => {
     viewMode = viewMode === 'server' ? 'combined' : 'server';
