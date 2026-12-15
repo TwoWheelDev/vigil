@@ -79,6 +79,12 @@ function renderGeneral(panel: HTMLElement): void {
 
 /* ---------- Servers ---------- */
 
+const TYPE_LABELS: Record<ServerConfig['type'], string> = {
+  icinga1: 'Icinga 1',
+  icinga2: 'Icinga 2 API',
+  icingaweb2: 'IcingaWeb2',
+};
+
 async function blankServer(): Promise<ServerConfig> {
   return {
     id: await api().newId(),
@@ -105,7 +111,7 @@ function renderServers(panel: HTMLElement, editing?: ServerConfig): void {
         checked: s.enabled,
         onchange: (e) => (s.enabled = (e.target as HTMLInputElement).checked),
       }),
-      h('span', { class: 'name' }, s.name || '(unnamed)', ' ', h('span', { class: 'meta' }, `${s.type === 'icinga1' ? 'Icinga 1' : 'Icinga 2'} · ${s.url}${s.proxy.enabled ? ' · via SOCKS5' : ''}`)),
+      h('span', { class: 'name' }, s.name || '(unnamed)', ' ', h('span', { class: 'meta' }, `${TYPE_LABELS[s.type]} · ${s.url}${s.proxy.enabled ? ' · via SOCKS5' : ''}`)),
       h('button', { type: 'button', onclick: () => renderServers(panel, s) }, 'Edit'),
       h(
         'button',
@@ -141,7 +147,9 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
   const urlHint = () =>
     s.type === 'icinga1'
       ? 'Classic UI CGI URL, e.g. https://mon.example.com/icinga/cgi-bin'
-      : 'REST API URL, e.g. https://mon.example.com:5665';
+      : s.type === 'icingaweb2'
+        ? 'IcingaWeb2 URL, e.g. https://mon.example.com/icingaweb2. Log in with an IcingaWeb2 user.'
+        : 'REST API URL, e.g. https://mon.example.com:5665. Log in with an Icinga 2 ApiUser.';
   const hint = h('p', { class: 'hint full' }, urlHint());
   const i1 = h('div', { class: 'full', hidden: s.type !== 'icinga1' },
     select(s, 'dateFormat' as keyof ServerConfig & string, 'Icinga 1 date_format (for downtimes)', [
@@ -149,6 +157,12 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
       ['euro', 'euro (DD-MM-YYYY)'],
       ['iso8601', 'iso8601 (YYYY-MM-DD)'],
       ['strict-iso8601', 'strict-iso8601'],
+    ]),
+  );
+  const web = h('div', { class: 'full', hidden: s.type !== 'icingaweb2' },
+    select(s, 'icingaWebBackend' as keyof ServerConfig & string, 'IcingaWeb2 module', [
+      ['icingadb', 'Icinga DB Web (current)'],
+      ['monitoring', 'Monitoring module (legacy IDO)'],
     ]),
   );
   const proxyFields = h(
@@ -161,6 +175,7 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
     check(s.proxy, 'remoteDns', 'Resolve host names on the proxy (socks5h)'),
   );
   if (s.type === 'icinga1' && !s.dateFormat) s.dateFormat = 'us';
+  if (s.type === 'icingaweb2' && !s.icingaWebBackend) s.icingaWebBackend = 'icingadb';
 
   return h(
     'div',
@@ -171,12 +186,15 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
       { class: 'grid' },
       text(s, 'name', 'Name', { placeholder: 'Production' }),
       select(s, 'type', 'Type', [
-        ['icinga2', 'Icinga 2 (REST API)'],
+        ['icinga2', 'Icinga 2 (REST API, port 5665)'],
+        ['icingaweb2', 'Icinga 2 via IcingaWeb2'],
         ['icinga1', 'Icinga 1 (classic CGI)'],
       ], () => {
         hint.textContent = urlHint();
         i1.hidden = s.type !== 'icinga1';
+        web.hidden = s.type !== 'icingaweb2';
         if (s.type === 'icinga1' && !s.dateFormat) s.dateFormat = 'us';
+        if (s.type === 'icingaweb2' && !s.icingaWebBackend) s.icingaWebBackend = 'icingadb';
       }),
       text(s, 'url', 'URL', { full: true, placeholder: 'https://…' }),
       hint,
@@ -191,6 +209,7 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
       text(s, 'webUiUrl', 'Web UI URL template (optional)', { placeholder: 'https://mon/icingaweb2/icingadb/host?name=$HOST$' }),
       check(s, 'insecureTls', 'Ignore TLS certificate errors'),
       i1,
+      web,
       h('label', { class: 'full' }, 'Extra trusted CA certificate (PEM, optional)', h('textarea', {
         rows: 2,
         value: s.caCert ?? '',
@@ -227,6 +246,7 @@ function serverEditor(panel: HTMLElement, original: ServerConfig): HTMLElement {
             return;
           }
           if (s.type !== 'icinga1') delete s.dateFormat;
+          if (s.type !== 'icingaweb2') delete s.icingaWebBackend;
           if (!s.webUiUrl) delete s.webUiUrl;
           if (isNew) draft.servers.push(s);
           else draft.servers[draft.servers.indexOf(original)] = s;

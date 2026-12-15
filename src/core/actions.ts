@@ -165,6 +165,15 @@ export function webUiUrlFor(p: Problem, server: ServerConfig): string | undefine
       values,
     );
   }
+  if (server.type === 'icingaweb2') {
+    const base = server.url.replace(/\/+$/, '');
+    if (server.icingaWebBackend === 'monitoring') {
+      const q = new URLSearchParams(p.kind === 'service' ? { host: p.host, service: p.service ?? '' } : { host: p.host });
+      return `${base}/monitoring/${p.kind}/show?${q.toString()}`;
+    }
+    const q = new URLSearchParams(p.kind === 'service' ? { name: p.service ?? '', 'host.name': p.host } : { name: p.host });
+    return `${base}/icingadb/${p.kind}?${q.toString()}`;
+  }
   if (server.type === 'icinga1') {
     const base = server.url.replace(/\/+$/, '');
     const q = new URLSearchParams(

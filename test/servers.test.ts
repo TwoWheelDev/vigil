@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Icinga1Server, Icinga2Server, createServer } from '../src/core/servers';
+import { Icinga1Server, Icinga2Server, IcingaWeb2Server, createServer } from '../src/core/servers';
 import { serverConfig } from './helpers/factories';
 
 describe('createServer', () => {
   it('creates the right backend for each type', () => {
     expect(createServer(serverConfig({ type: 'icinga1' }))).toBeInstanceOf(Icinga1Server);
     expect(createServer(serverConfig({ type: 'icinga2' }))).toBeInstanceOf(Icinga2Server);
+    expect(createServer(serverConfig({ type: 'icingaweb2' }))).toBeInstanceOf(IcingaWeb2Server);
   });
 
   it('rejects unknown types', () => {

@@ -61,7 +61,7 @@ export const proxySchema = z
 export const serverSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1, 'Server name is required'),
-  type: z.enum(['icinga1', 'icinga2']),
+  type: z.enum(['icinga1', 'icinga2', 'icingaweb2']),
   enabled: z.boolean().default(true),
   url: z.url({ protocol: /^https?$/, error: 'Server URL must be a valid http(s) URL' }),
   username: z.string().default(''),
@@ -72,6 +72,7 @@ export const serverSchema = z.object({
   proxy: proxySchema,
   webUiUrl: z.string().optional(),
   dateFormat: z.enum(['us', 'euro', 'iso8601', 'strict-iso8601']).optional(),
+  icingaWebBackend: z.enum(['icingadb', 'monitoring']).optional(),
 });
 
 export const actionSchema = z.object({

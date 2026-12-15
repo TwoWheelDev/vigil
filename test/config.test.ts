@@ -72,3 +72,11 @@ describe('parseServer / parseAction', () => {
     expect(() => parseAction({ id: 'a', name: 'X', command: 'x', hostPattern: '(' })).toThrow(/invalid/);
   });
 });
+
+describe('IcingaWeb2 servers', () => {
+  it('accepts the icingaweb2 type and backend choice', () => {
+    const s = parseServer({ ...serverConfig({ type: 'icingaweb2' }), icingaWebBackend: 'monitoring' });
+    expect(s).toMatchObject({ type: 'icingaweb2', icingaWebBackend: 'monitoring' });
+    expect(() => parseServer({ ...serverConfig({ type: 'icingaweb2' }), icingaWebBackend: 'ido' })).toThrow();
+  });
+});

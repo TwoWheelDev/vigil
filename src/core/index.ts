@@ -8,3 +8,4 @@ export * from './poller';
 export * from './servers';
 export * from './store';
 export * from './icon';
+export * from './html';

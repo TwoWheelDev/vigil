@@ -8,6 +8,11 @@ export interface HttpRequest {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   /** Path relative to the server base URL, may include a query string. */
   path: string;
+  /**
+   * Absolute URL to use instead of `path` (e.g. a form action). Must have the
+   * same origin as the server URL so credentials never leak elsewhere.
+   */
+  absoluteUrl?: string;
   query?: Record<string, string | number | boolean | undefined>;
   headers?: Record<string, string>;
   /** JSON body (sets Content-Type: application/json). */
@@ -67,7 +72,7 @@ export class HttpClient {
   }
 
   async request(req: HttpRequest): Promise<HttpResponse> {
-    const url = joinUrl(this.opts.url, req.path);
+    const url = req.absoluteUrl ? this.sameOrigin(req.absoluteUrl) : joinUrl(this.opts.url, req.path);
     if (req.query) {
       const extra = encodeParams(req.query);
       if (extra) url.search = url.search ? `${url.search}&${extra}` : `?${extra}`;
@@ -146,6 +151,20 @@ export class HttpClient {
       if (body !== undefined) r.write(body);
       r.end();
     });
+  }
+
+  private sameOrigin(absolute: string): URL {
+    const base = joinUrl(this.opts.url, '');
+    let u: URL;
+    try {
+      u = new URL(absolute, base);
+    } catch {
+      throw new VigilError('HTTP', `Invalid URL "${absolute}"`);
+    }
+    if (u.origin !== base.origin) {
+      throw new VigilError('HTTP', `Refusing to send credentials to ${u.origin}, which is not ${base.origin}`);
+    }
+    return u;
   }
 
   /** Distinguish "cannot reach the proxy" from "cannot reach the server". */

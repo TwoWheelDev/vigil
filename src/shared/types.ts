@@ -3,7 +3,10 @@
  * This file must not import anything from Node or Electron.
  */
 
-export type ServerType = 'icinga1' | 'icinga2';
+export type ServerType = 'icinga1' | 'icinga2' | 'icingaweb2';
+
+/** Which IcingaWeb2 module provides monitoring data. */
+export type IcingaWebBackend = 'icingadb' | 'monitoring';
 
 export type HostState = 'UP' | 'DOWN' | 'UNREACHABLE' | 'PENDING';
 export type ServiceState = 'OK' | 'WARNING' | 'CRITICAL' | 'UNKNOWN' | 'PENDING';
@@ -69,6 +72,7 @@ export interface ServerConfig {
   /**
    * Icinga 1: base URL of the classic CGI, e.g. https://mon.example.com/icinga/cgi-bin
    * Icinga 2: base URL of the REST API, e.g. https://mon.example.com:5665
+   * IcingaWeb2: base URL of the web UI, e.g. https://mon.example.com/icingaweb2
    */
   url: string;
   username: string;
@@ -86,6 +90,8 @@ export interface ServerConfig {
    * downtimes. Default 'us'.
    */
   dateFormat?: Icinga1DateFormat;
+  /** IcingaWeb2 only: Icinga DB Web (default) or the legacy monitoring module. */
+  icingaWebBackend?: IcingaWebBackend;
 }
 
 export type Icinga1DateFormat = 'us' | 'euro' | 'iso8601' | 'strict-iso8601';

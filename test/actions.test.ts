@@ -157,3 +157,16 @@ describe('webUiUrlFor', () => {
     expect(webUiUrlFor(problem(), serverConfig())).toBeUndefined();
   });
 });
+
+describe('webUiUrlFor IcingaWeb2', () => {
+  it('links to Icinga DB Web by default and the monitoring module when chosen', async () => {
+    const { webUiUrlFor } = await import('../src/core/actions');
+    const p = problem({ host: 'web 01', service: 'HTTP' });
+    expect(webUiUrlFor(p, serverConfig({ type: 'icingaweb2', url: 'https://mon/icingaweb2/' }))).toBe(
+      'https://mon/icingaweb2/icingadb/service?name=HTTP&host.name=web+01',
+    );
+    expect(webUiUrlFor(p, serverConfig({ type: 'icingaweb2', url: 'https://mon/icingaweb2', icingaWebBackend: 'monitoring' }))).toBe(
+      'https://mon/icingaweb2/monitoring/service/show?host=web+01&service=HTTP',
+    );
+  });
+});

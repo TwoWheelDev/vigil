@@ -1,7 +1,7 @@
 {
   "name": "vigil",
   "productName": "Vigil",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A modern, cross-platform Icinga/Nagios status monitor (Nagstamon replacement)",
   "main": "dist/main/main.js",
   "license": "MIT",

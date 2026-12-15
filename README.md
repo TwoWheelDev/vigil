@@ -7,8 +7,11 @@ with TypeScript and Electron as a replacement for Nagstamon.
 
 ## Features
 
-- **Icinga 2** via the REST API (`/v1/objects`, `/v1/actions`), and **Icinga 1**
-  via the classic CGI JSON output (`status.cgi?jsonoutput`, `cmd.cgi`).
+- **Icinga 2** either directly via the REST API on port 5665 (`/v1/objects`,
+  `/v1/actions`) or **through IcingaWeb2**, using IcingaWeb2 users and
+  permissions (Icinga DB Web, or the legacy monitoring module).
+- **Icinga 1** via the classic CGI JSON output (`status.cgi?jsonoutput`,
+  `cmd.cgi`).
 - **SOCKS5 proxy per server**, with optional user name and password and remote
   DNS (`socks5h`). TLS certificates are still verified through the tunnel.
 - **Acknowledge, schedule downtime and recheck** from the right-click menu.
@@ -52,8 +55,18 @@ then add a server in **Settings › Servers**: type *Icinga 2*, URL
 
 | Type     | URL to enter                                   |
 | -------- | ---------------------------------------------- |
-| Icinga 2 | `https://monitor.example.com:5665` (REST API)  |
-| Icinga 1 | `https://monitor.example.com/icinga/cgi-bin`   |
+| Icinga 2 (API)  | `https://monitor.example.com:5665` (REST API)  |
+| IcingaWeb2      | `https://monitor.example.com/icingaweb2`       |
+| Icinga 1        | `https://monitor.example.com/icinga/cgi-bin`   |
+
+**IcingaWeb2** uses an ordinary IcingaWeb2 login, so access is managed in
+IcingaWeb2's own users, roles and permissions. Choose *Icinga DB Web* (current)
+or *Monitoring module* (legacy IDO) in the server settings. Vigil logs in with
+the web login form, keeps the session cookie and logs in again when it expires;
+it also sends HTTP Basic credentials, so setups using external/basic auth work
+too. Commands use IcingaWeb2's own forms (with their CSRF tokens), so the user
+needs the matching `icingadb/command/...` or `monitoring/command/...`
+permissions.
 
 The Icinga 2 API user needs at least `objects/query/Host`,
 `objects/query/Service` and, for commands, `actions/acknowledge-problem`,
@@ -64,6 +77,7 @@ For Icinga 1, set the *date_format* in the server settings to match
 
 **Web UI URL template** (optional) is used by *Open in web UI*, e.g.
 `https://monitor.example.com/icingaweb2/icingadb/service?name=$SERVICE$&host.name=$HOST$`.
+IcingaWeb2 servers link to their own host/service pages by default, and
 Icinga 1 falls back to `extinfo.cgi`.
 
 ### Custom action variables
@@ -101,7 +115,8 @@ end to end rather than mocked. CI runs them on Linux, Windows and macOS; tagging
 ```
 src/
   core/        Pure Node logic, no Electron: unit-tested
-    servers/   Icinga 1 and Icinga 2 backends
+    servers/   Icinga 1, Icinga 2 API and IcingaWeb2 backends
+    html.ts    Form scraping for IcingaWeb2 commands
     http.ts    HTTP client: auth, TLS, SOCKS5, timeouts, error mapping
     filters.ts Nagstamon-style filter engine
     actions.ts Custom actions (templating, safe execution)
