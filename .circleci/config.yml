@@ -80,12 +80,7 @@ jobs:
 workflows:
   macos:
     jobs:
-      - test-macos:
-          filters:
-            branches:
-              only: main
-            tags:
-              only: /^v.*/
+      - test-macos
       - package-macos:
           requires: [test-macos]
           filters:
