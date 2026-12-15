@@ -1,4 +1,6 @@
 import type { Agent } from 'node:http';
+// socks-proxy-agent 10+ is ESM-only. The main process is CommonJS and loads it
+// through require(esm), which Node 22.12+ and Electron 45 (Node 24) support.
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import type { ProxyConfig } from '../shared/types';
 import { VigilError } from './errors';
