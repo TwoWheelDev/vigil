@@ -2,7 +2,7 @@
   "name": "vigil",
   "productName": "Vigil",
   "desktopName": "vigil.desktop",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "A modern, cross-platform Icinga/Nagios status monitor",
   "homepage": "https://github.com/TwoWheelDev/vigil",
   "repository": {
