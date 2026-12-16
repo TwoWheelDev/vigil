@@ -1,6 +1,7 @@
 {
   "name": "vigil",
   "productName": "Vigil",
+  "desktopName": "vigil.desktop",
   "version": "0.5.2",
   "description": "A modern, cross-platform Icinga/Nagios status monitor",
   "homepage": "https://github.com/TwoWheelDev/vigil",
@@ -57,7 +58,9 @@
       ],
       "category": "Network",
       "maintainer": "TwoWheelDev <TwoWheelDev@users.noreply.github.com>",
-      "synopsis": "Icinga status monitor"
+      "synopsis": "Icinga status monitor",
+      "syncDesktopName": true,
+      "icon": "build/icons"
     }
   },
   "dependencies": {

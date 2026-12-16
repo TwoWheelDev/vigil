@@ -17,10 +17,11 @@ import {
 import {
   ConfigStore,
   Poller,
+  type Rgb,
+  STATE_COLORS,
   VigilError,
   actionApplies,
   buildActionUrl,
-  circlePng,
   createServer,
   parseConfig,
   parseServer,
@@ -28,6 +29,7 @@ import {
   templateValues,
   toVigilError,
   trayColor,
+  trayIconPng,
   trayTooltip,
   webUiUrlFor,
 } from '../core';
@@ -91,6 +93,8 @@ function createWindow(show: boolean): void {
     minHeight: 300,
     show,
     title: 'Vigil',
+    // Windows and macOS take the icon from the packaged app; Linux needs it here.
+    ...(process.platform === 'linux' ? { icon: join(__dirname, '..', 'icon.png') } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '..', 'preload', 'preload.js'),
@@ -146,9 +150,21 @@ function showWindow(): void {
   win?.focus();
 }
 
+/**
+ * Tray icon in the given status colour, drawn natively at each common display
+ * scale (16, 20, 24 and 32 px) so the pulse line stays crisp on HiDPI screens.
+ */
+function trayImage(color: Rgb): Electron.NativeImage {
+  const image = nativeImage.createFromBuffer(trayIconPng(16, color));
+  for (const scaleFactor of [1.25, 1.5, 2]) {
+    image.addRepresentation({ scaleFactor, buffer: trayIconPng(Math.round(16 * scaleFactor), color) });
+  }
+  return image;
+}
+
 function createTray(): void {
   try {
-    tray = new Tray(nativeImage.createFromBuffer(circlePng(32, [110, 118, 129])).resize({ width: 16, height: 16 }));
+    tray = new Tray(trayImage(STATE_COLORS.error));
   } catch (err) {
     log.warn('System tray unavailable', err);
     return;
@@ -174,7 +190,7 @@ function createTray(): void {
 function updateTray(): void {
   if (!tray || !poller) return;
   const s = poller.snapshot();
-  tray.setImage(nativeImage.createFromBuffer(circlePng(32, trayColor(s))).resize({ width: 16, height: 16 }));
+  tray.setImage(trayImage(trayColor(s)));
   const tip = trayTooltip(s);
   // Windows truncates tray tooltips at 127 characters.
   tray.setToolTip(process.platform === 'win32' && tip.length > 127 ? `${tip.slice(0, 126)}…` : tip);
