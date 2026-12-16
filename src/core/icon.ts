@@ -80,24 +80,76 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, td, crc]);
 }
 
-/** Render an anti-aliased filled circle as an RGBA PNG. */
-export function circlePng(size: number, [r, g, b]: Rgb): Buffer {
+// Tray glyph ("Pulse V"), on a 16x16 grid: a status-coloured disc with a white
+// heartbeat line whose spike forms a V. Mirrors build/icon.svg.
+const DISC_RADIUS = 7.6;
+const PULSE: [number, number][] = [
+  [2, 8.3],
+  [4.4, 8.3],
+  [7.4, 12],
+  [10.6, 3.6],
+  [11.6, 8.3],
+  [14, 8.3],
+];
+const PULSE_WIDTH = 1.7;
+const SUPERSAMPLE = 4;
+
+/** Distance from (px, py) to the segment (ax, ay)-(bx, by). */
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+function onPulse(x: number, y: number): boolean {
+  for (let i = 1; i < PULSE.length; i++) {
+    const [ax, ay] = PULSE[i - 1]!;
+    const [bx, by] = PULSE[i]!;
+    if (segmentDistance(x, y, ax, ay, bx, by) <= PULSE_WIDTH / 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Render the tray icon at `size` pixels square as an RGBA PNG: a disc in the
+ * given status colour with a white pulse line. Anti-aliased by supersampling.
+ */
+export function trayIconPng(size: number, [r, g, b]: Rgb): Buffer {
   const raw = Buffer.alloc((size * 4 + 1) * size);
-  const c = (size - 1) / 2;
-  const radius = size / 2 - 1;
+  const scale = 16 / size;
+  const n = SUPERSAMPLE * SUPERSAMPLE;
   for (let y = 0; y < size; y++) {
     const row = y * (size * 4 + 1);
     raw[row] = 0; // filter: none
     for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x - c, y - c);
-      const alpha = Math.max(0, Math.min(1, radius - d + 0.5));
+      let disc = 0;
+      let line = 0;
+      for (let sy = 0; sy < SUPERSAMPLE; sy++) {
+        for (let sx = 0; sx < SUPERSAMPLE; sx++) {
+          const gx = (x + (sx + 0.5) / SUPERSAMPLE) * scale;
+          const gy = (y + (sy + 0.5) / SUPERSAMPLE) * scale;
+          if (Math.hypot(gx - 8, gy - 8) > DISC_RADIUS) continue;
+          if (onPulse(gx, gy)) line++;
+          else disc++;
+        }
+      }
+      const covered = disc + line;
       const i = row + 1 + x * 4;
-      raw[i] = r;
-      raw[i + 1] = g;
-      raw[i + 2] = b;
-      raw[i + 3] = Math.round(alpha * 255);
+      if (covered) {
+        // Blend colour and white by their share of the covered samples.
+        raw[i] = Math.round((r * disc + 255 * line) / covered);
+        raw[i + 1] = Math.round((g * disc + 255 * line) / covered);
+        raw[i + 2] = Math.round((b * disc + 255 * line) / covered);
+      }
+      raw[i + 3] = Math.round((covered / n) * 255);
     }
   }
+  return encodePng(size, raw);
+}
+
+/** Wrap unfiltered RGBA scanlines (one filter byte per row) in a PNG. */
+function encodePng(size: number, raw: Buffer): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);

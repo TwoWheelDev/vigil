@@ -1,6 +1,6 @@
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { STATE_COLORS, circlePng, trayColor, trayTooltip } from '../src/core/icon';
+import { STATE_COLORS, trayColor, trayIconPng, trayTooltip } from '../src/core/icon';
 import type { ProblemState, ServerStatus, Snapshot } from '../src/shared/types';
 import { problem } from './helpers/factories';
 
@@ -44,19 +44,28 @@ describe('trayTooltip', () => {
     ];
     expect(trayTooltip(s)).toBe('Vigil\nProd: 2 critical, 1 warning\nDMZ: unreachable\nLab: OK');
   });
-});
+});const decode = (png: Buffer) => {
+  const size = png.readUInt32BE(16);
+  const idatLen = png.readUInt32BE(33);
+  const raw = inflateSync(png.subarray(41, 41 + idatLen));
+  return (x: number, y: number) => [...raw.subarray(y * (size * 4 + 1) + 1 + x * 4, y * (size * 4 + 1) + 5 + x * 4)];
+};
 
-describe('circlePng', () => {
+describe('trayIconPng', () => {
   it('produces a valid RGBA PNG of the requested size', () => {
-    const png = circlePng(16, [255, 0, 0]);
-    expect(png.subarray(1, 4).toString()).toBe('PNG');
-    expect(png.readUInt32BE(16)).toBe(16);
-    expect(png.readUInt32BE(20)).toBe(16);
-    // Decode IDAT and check the centre is opaque red and the corner transparent.
-    const idatLen = png.readUInt32BE(33);
-    const raw = inflateSync(png.subarray(41, 41 + idatLen));
-    const px = (x: number, y: number) => raw.subarray(y * 65 + 1 + x * 4, y * 65 + 5 + x * 4);
-    expect([...px(8, 8)]).toEqual([255, 0, 0, 255]);
-    expect(px(0, 0)[3]).toBe(0);
+    for (const size of [16, 20, 24, 32]) {
+      const png = trayIconPng(size, [255, 0, 0]);
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect(png.readUInt32BE(16)).toBe(size);
+      expect(png.readUInt32BE(20)).toBe(size);
+    }
+  });
+
+  it('draws a status-coloured disc with a white pulse line', () => {
+    const px = decode(trayIconPng(32, [218, 54, 51]));
+    expect(px(0, 0)[3]).toBe(0); // corner is outside the disc
+    expect(px(8, 8)).toEqual([218, 54, 51, 255]); // disc, away from the line
+    expect(px(15, 23)).toEqual([255, 255, 255, 255]); // bottom of the V
+    expect(px(21, 7)).toEqual([255, 255, 255, 255]); // top of the spike
   });
 });
