@@ -1,7 +1,7 @@
 # CircleCI builds the macOS side of Vigil, because GitHub's macOS runners for
 # this repository never get picked up. Linux and Windows stay on GitHub Actions.
 #
-# - test-macos runs on main and on v* tags.
+# - test-macos runs on every branch and on v* tags.
 # - package-macos runs on v* tags only. It builds the unsigned .dmg and .zip
 #   (Apple Silicon and Intel) and attaches them to the GitHub release for the
 #   tag, creating the release if GitHub Actions hasn't yet.
@@ -80,7 +80,14 @@ jobs:
 workflows:
   macos:
     jobs:
-      - test-macos
+      # CircleCI skips every job on a tag unless it has a tags filter, and a
+      # job whose required job was skipped never runs. So test-macos needs
+      # this filter (it still runs on every branch) or package-macos never
+      # runs on a tag.
+      - test-macos:
+          filters:
+            tags:
+              only: /^v.*/
       - package-macos:
           requires: [test-macos]
           filters:
