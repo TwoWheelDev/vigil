@@ -1,9 +1,9 @@
 name: CI
 
 on:
-  # Branch pushes are covered by their pull request, so only main runs on push.
+  # Pull requests cover branch pushes, and main is protected (changes only
+  # arrive through a PR that passed), so pushes only run for release tags.
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
