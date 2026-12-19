@@ -74,5 +74,10 @@
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch@^9.0.0": "^11.0.19",
+    "minimatch@^10.0.0": "^11.0.19"
   }
 }
